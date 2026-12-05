@@ -158,10 +158,10 @@ function setChannel(channel) {
   }
 }
 
-async function refreshChannel() {
+async function refreshChannel({ signal } = {}) {
   const revision = ++channelRevision;
   try {
-    const channel = await api.request('GET', '/api/channel');
+    const channel = await api.request('GET', '/api/channel', undefined, { signal });
     if (revision > appliedChannelRevision) {
       appliedChannelRevision = revision;
       showMessage(byId('channel-error'), '');

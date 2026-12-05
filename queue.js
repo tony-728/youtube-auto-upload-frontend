@@ -3,6 +3,7 @@ import { metadataIssue } from './drafts.js';
 import { chooseThumbnail, clearThumbnail, stageThumbnail } from './thumbnails.js';
 
 const pollDelay = 2_000;
+const readTimeout = 10_000;
 const studioUrl = 'https://studio.youtube.com/';
 const statusLabels = {
   QUEUED: '대기 중', UPLOADING: '업로드 중', RETRY_WAIT: '재시도 대기', BLOCKED: '일시 중지',
@@ -59,7 +60,7 @@ let jobsRevision = 0;
 let pollTimer;
 let pendingRefresh;
 let refreshing = false;
-let readingJobs = false;
+let jobRead;
 let resuming = false;
 let dialogJob = null;
 
@@ -210,12 +211,21 @@ export function refreshQueue() {
   return pendingRefresh.promise;
 }
 
+function setQueue(queue) {
+  latestQueue = queue;
+  renderQueue();
+  if (dialogJob && !jobWithId(dialogJob.id)?.actions.includes(dialogJob.action)) closeJobDialog();
+}
+
 async function drainRefresh() {
   if (refreshing || !pendingRefresh) return;
   refreshing = true;
   const ticket = pendingRefresh;
   pendingRefresh = null;
   const error = byId('queue-error');
+  const controller = new AbortController();
+  const { signal } = controller;
+  const timeout = setTimeout(() => controller.abort(), readTimeout);
   let revision = channelRevision;
   const delayNotice = setTimeout(() => {
     if (revision === channelRevision && error.hidden) {
@@ -224,18 +234,22 @@ async function drainRefresh() {
   }, pollDelay);
 
   try {
-    const channelError = await app.refreshChannel().then(() => null, (failure) => failure);
+    const channelError = await app.refreshChannel({ signal }).then(() => null, (failure) => failure);
+    signal.throwIfAborted();
     revision = channelRevision;
     const requestJobsRevision = jobsRevision;
-    readingJobs = true;
-    const queue = await api.request('GET', '/api/jobs');
-    if (revision === channelRevision && requestJobsRevision === jobsRevision) {
-      if (channelError) throw channelError;
-      if (!Array.isArray(queue.jobs) || queue.channelId !== channelId) throw new Error(channelChangedMessage);
-      latestQueue = queue;
-      showText(error, '');
-      renderQueue();
+    jobRead = controller;
+    const queue = await api.request('GET', '/api/jobs', undefined, { signal });
+    if (revision !== channelRevision) throw new Error(channelChangedMessage);
+    if (channelError) throw channelError;
+    if (requestJobsRevision !== jobsRevision) {
+      // A mutation superseded this read. Keep its callers waiting for an applied snapshot.
+      ticket.resolve(refreshQueue());
+      return;
     }
+    if (!Array.isArray(queue.jobs) || queue.channelId !== channelId) throw new Error(channelChangedMessage);
+    showText(error, '');
+    setQueue(queue);
     ticket.resolve(queue);
   } catch (failure) {
     if (revision === channelRevision) {
@@ -244,8 +258,9 @@ async function drainRefresh() {
     }
     ticket.reject(failure);
   } finally {
+    clearTimeout(timeout);
     clearTimeout(delayNotice);
-    readingJobs = false;
+    jobRead = null;
     refreshing = false;
     if (pendingRefresh) void drainRefresh();
     else if (queueVisible()) pollTimer = setTimeout(refreshInBackground, pollDelay);
@@ -257,6 +272,7 @@ function onChannelChanged(channel) {
   if (changed) {
     channelId = channel.channelId;
     channelRevision += 1;
+    jobRead?.abort();
     latestQueue = null;
     pendingJobs.clear();
     resuming = false;
@@ -265,7 +281,7 @@ function onChannelChanged(channel) {
     showText(byId('queue-feedback'), '');
   }
   renderQueue();
-  if (queueVisible() && (!refreshing || readingJobs)) refreshInBackground();
+  if (queueVisible() && (!refreshing || jobRead)) refreshInBackground();
 }
 
 function announce(message, error = false) {
@@ -281,6 +297,19 @@ function actionError(error) {
 
 function stateMessage(job) {
   return `${job.fileName} · ${statusLabels[job.status] ?? job.status}`;
+}
+
+async function refreshAfterConflict() {
+  jobsRevision += 1;
+  let timeout;
+  try {
+    const deadline = new Promise((resolve) => { timeout = setTimeout(() => resolve(null), 2 * readTimeout); });
+    return await Promise.race([refreshQueue(), deadline]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 export function runJobAction(id, action, payload = {}) {
@@ -312,10 +341,9 @@ async function performJobAction(id, action, makePayload) {
     return result;
   } catch (error) {
     if (error.status === 409 && revision === channelRevision) {
-      jobsRevision += 1;
-      const refreshed = await refreshQueue().catch(() => null);
+      const refreshed = await refreshAfterConflict();
       if (revision === channelRevision) {
-        const current = refreshed && jobWithId(id);
+        const current = refreshed?.jobs.find((item) => item.id === id);
         announce(current ? `작업 상태가 바뀌었습니다. ${stateMessage(current)}` : '작업 상태가 바뀌었습니다.', true);
       }
     }
@@ -342,23 +370,24 @@ export async function resumeQueue() {
     throw new Error('현재 대기열을 재개할 수 없습니다.');
   }
   const revision = channelRevision;
+  const resumeJobsRevision = jobsRevision;
+  const queueAtResume = latestQueue;
   resuming = true;
   announce('');
   renderQueue();
   try {
     const queue = await api.request('POST', '/api/jobs/resume', {});
     if (revision === channelRevision && queue.channelId === channelId) {
+      const snapshotIsCurrent = resumeJobsRevision === jobsRevision && queueAtResume === latestQueue;
       jobsRevision += 1;
-      latestQueue = queue;
+      if (snapshotIsCurrent) setQueue(queue);
       announce('대기열을 재개했습니다.');
-      renderQueue();
       refreshInBackground();
     }
     return queue;
   } catch (error) {
     if (error.status === 409 && revision === channelRevision) {
-      jobsRevision += 1;
-      await refreshQueue().catch(() => {});
+      await refreshAfterConflict();
     }
     throw error;
   } finally {

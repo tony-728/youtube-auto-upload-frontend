@@ -36,7 +36,7 @@ async function openApp({ page, context, baseURL }, settings) {
     switch (`${request.method()} ${path}`) {
       case 'GET /api/channel':
         settings.channelReads = (settings.channelReads ?? 0) + 1;
-        return route.fulfill({ json: settings.channel ?? channel });
+        return settings.readChannel?.(route) ?? route.fulfill({ json: settings.channel ?? channel });
       case 'GET /api/categories':
         return route.fulfill({ json: { categories: settings.categories ?? [{ id: '22', label: '인물/블로그' }] } });
       case 'GET /api/jobs':
@@ -59,6 +59,8 @@ test('polls no faster than every two seconds and recovers', async ({ page, conte
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
   let reads = 0;
   const releaseError = Promise.withResolvers();
+  const releaseStalledJobs = Promise.withResolvers();
+  const releaseStalledChannel = Promise.withResolvers();
   const releaseStale = Promise.withResolvers();
   const releaseFresh = Promise.withResolvers();
   const retryAt = '2026-12-06T02:03:00.000Z';
@@ -69,7 +71,12 @@ test('polls no faster than every two seconds and recovers', async ({ page, conte
     read(route) {
       reads += 1;
       if (reads === 2) return releaseError.promise.then(() => route.abort('failed'));
-      if (reads === 4) return releaseStale.promise.then(() => route.fulfill({ json: queue([progressed, waiting]) }));
+      if (reads === 4) {
+        return releaseStalledJobs.promise.then(() => route.fulfill({ json: queue([waiting]) }).catch(() => {}));
+      }
+      if (reads === 6) {
+        return releaseStale.promise.then(() => route.fulfill({ json: queue([progressed, waiting]) }).catch(() => {}));
+      }
       if (settings.channel === disconnected) {
         return releaseFresh.promise.then(() => route.fulfill({ json: queue([], { channelId: null }) }));
       }
@@ -106,11 +113,45 @@ test('polls no faster than every two seconds and recovers', async ({ page, conte
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect.poll(() => reads).toBe(4);
   await expect.poll(() => settings.channelReads).toBeGreaterThan(channelReads);
+  const jobsAborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => new URL(request.url()).pathname === '/api/jobs' });
+  await page.clock.runFor(10_000);
+  await jobsAborted;
+  await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toBeVisible();
+  await expect(view.getByText('50%', { exact: true })).toBeVisible();
+  releaseStalledJobs.resolve();
+
+  let waitingForChannel = false;
+  settings.readChannel = (route) => {
+    waitingForChannel = true;
+    delete settings.readChannel;
+    return releaseStalledChannel.promise.then(() => route.fulfill({ json: disconnected }).catch(() => {}));
+  };
+  await page.clock.runFor(1_999);
+  expect(waitingForChannel).toBe(false);
+  await page.clock.runFor(1);
+  await expect.poll(() => waitingForChannel).toBe(true);
+  const channelAborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => new URL(request.url()).pathname === '/api/channel' });
+  await page.clock.runFor(10_000);
+  await channelAborted;
+  expect(reads).toBe(4);
+  releaseStalledChannel.resolve();
+  await expect(view.getByText('50%', { exact: true })).toBeVisible();
+  await page.clock.runFor(2_000);
+  await expect.poll(() => reads).toBe(5);
+  await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toHaveCount(0);
+
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect.poll(() => reads).toBe(6);
+  const staleAborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => new URL(request.url()).pathname === '/api/jobs' });
   settings.channel = disconnected;
   await page.evaluate(async () => (await import('/app.js')).app.refreshChannel());
   await expect(view.getByText('전송.mp4')).toHaveCount(0);
+  await staleAborted;
+  await expect.poll(() => reads).toBe(7);
   releaseStale.resolve();
-  await expect.poll(() => reads).toBe(5);
   await expect(view.getByText('대기.mov')).toHaveCount(0);
   await expect(view.getByText('전송.mp4')).toHaveCount(0);
   releaseFresh.resolve();
@@ -118,12 +159,24 @@ test('polls no faster than every two seconds and recovers', async ({ page, conte
 });
 
 test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
   const calls = [];
   const response = Promise.withResolvers();
+  const releaseStalledConflict = Promise.withResolvers();
+  let stalledConflictRead = false;
   const settings = {
     queue: queue([job(), job({ id: otherId, queueOrder: 5, fileName: '다른.mov' })]),
     async change(route, path) {
       calls.push([path, route.request().postDataJSON()]);
+      if (path.endsWith(`${otherId}/cancel`)) {
+        settings.read = (read) => {
+          stalledConflictRead = true;
+          delete settings.read;
+          return releaseStalledConflict.promise.then(() => read.fulfill({ json: settings.queue }).catch(() => {}));
+        };
+        return route.fulfill({ status: 409, json: error('STATE_CONFLICT', '상태가 변경되었습니다.') });
+      }
       await response.promise;
       settings.queue = queue([
         job({ status: 'UPLOADING', confirmedBytes: 4, actions: [] }),
@@ -152,6 +205,15 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   await expect(view.getByRole('status').filter({ hasText: /전송\.mp4.*업로드 중/ })).toBeVisible();
   expect(calls).toEqual([[`/api/jobs/${jobId}/cancel`, {}]]);
   expect(settings.channelReads).toBeGreaterThan(channelReads);
+
+  const otherCancel = view.getByRole('row', { name: /다른\.mov/ }).getByRole('button', { name: '취소' });
+  await otherCancel.click();
+  await expect.poll(() => stalledConflictRead).toBe(true);
+  await expect(otherCancel).toBeDisabled();
+  await page.clock.runFor(10_000);
+  await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toBeVisible();
+  await expect(otherCancel).toBeEnabled();
+  releaseStalledConflict.resolve();
 });
 
 test('retries with corrected metadata and resolves final ambiguity', async ({ page, context, baseURL }) => {
@@ -165,12 +227,27 @@ test('retries with corrected metadata and resolves final ambiguity', async ({ pa
   const retryId = '00000000-0000-4000-8000-000000000005';
   const fourth = job({ id: retryId, queueOrder: 11, fileName: '재시도.avi', status: 'FAILED',
     failureCode: 'TRANSIENT_EXHAUSTED', confirmedBytes: 2, actions: ['RETRY'] });
+  const conflictId = '00000000-0000-4000-8000-000000000006';
+  const fifth = job({ ...first, id: conflictId, queueOrder: 12, fileName: '충돌.mp4', metadata: { ...metadata, categoryId: null } });
+  const releaseConflict = Promise.withResolvers();
+  const releaseFresh = Promise.withResolvers();
+  let conflictReads = 0;
   const settings = {
     categories: [],
-    queue: queue([first, second, third, fourth]),
+    queue: queue([first, second, third, fourth, fifth]),
     change(route, path) {
       const payload = route.request().postDataJSON();
       calls.push([path, payload]);
+      if (path === `/api/jobs/${conflictId}/retry`) {
+        const changed = { ...fifth, status: 'UPLOADING', failureCode: null, actions: [] };
+        settings.queue = queue(settings.queue.jobs.map((item) => item.id === conflictId ? changed : item));
+        settings.read = (read) => {
+          conflictReads += 1;
+          const gate = conflictReads === 1 ? releaseConflict : releaseFresh;
+          return gate.promise.then(() => read.fulfill({ json: settings.queue }));
+        };
+        return route.fulfill({ status: 409, json: error('STATE_CONFLICT', '다른 곳에서 작업을 변경했습니다.') });
+      }
       const results = {
         [`/api/jobs/${jobId}/retry`]: job({ metadata: payload.metadata }),
         [`/api/jobs/${otherId}/resolve`]: { ...second, status: 'DONE', videoId: payload.videoId,
@@ -184,7 +261,7 @@ test('retries with corrected metadata and resolves final ambiguity', async ({ pa
     },
   };
   const view = await openApp({ page, context, baseURL }, settings);
-  await view.getByRole('button', { name: '상세정보 수정' }).click();
+  await view.getByRole('row', { name: /전송\.mp4/ }).getByRole('button', { name: '상세정보 수정' }).click();
   const edit = page.getByRole('dialog', { name: '상세정보 수정' });
   await edit.getByRole('textbox', { name: '제목', exact: true }).fill('<잘못된 제목>');
   await edit.getByRole('button', { name: '수정 후 재시도' }).click();
@@ -232,17 +309,38 @@ test('retries with corrected metadata and resolves final ambiguity', async ({ pa
     [`/api/jobs/${restartId}/resolve`, { action: 'RESTART_UPLOAD', confirmed: true }],
     [`/api/jobs/${retryId}/retry`, {}],
   ]);
+
+  const conflictRow = view.getByRole('row', { name: /충돌\.mp4/ });
+  await conflictRow.getByRole('button', { name: '상세정보 수정' }).click();
+  await edit.getByRole('button', { name: '수정 후 재시도' }).click();
+  await expect.poll(() => conflictReads).toBe(1);
+  await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+  releaseConflict.resolve();
+  await expect.poll(() => conflictReads).toBe(2);
+  releaseFresh.resolve();
+  await expect(edit).toBeHidden();
+  await expect(conflictRow.getByText('업로드 중', { exact: true })).toBeFocused();
+  await expect(view.getByRole('status').filter({ hasText: /충돌\.mp4.*업로드 중/ })).toBeVisible();
 });
 
 test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
   const calls = [];
+  const releaseResume = Promise.withResolvers();
+  const releaseRead = Promise.withResolvers();
   const settings = {
     queue: queue([job({ status: 'BLOCKED', failureCode: 'QUOTA_EXCEEDED', actions: ['CANCEL'] })],
       { blockReason: 'QUOTA_EXCEEDED' }),
-    change(route, path) {
+    async change(route, path) {
       calls.push([path, route.request().postDataJSON()]);
-      settings.queue = queue([job()]);
-      return route.fulfill({ json: settings.queue });
+      if (path === '/api/jobs/resume') {
+        await releaseResume.promise;
+        settings.queue = queue(settings.queue.jobs);
+        return route.fulfill({ json: queue([job()]) });
+      }
+      const canceled = job({ status: 'CANCELED', actions: [] });
+      settings.queue = queue([canceled], { blockReason: 'QUOTA_EXCEEDED' });
+      settings.read = (read) => releaseRead.promise.then(() => read.fulfill({ json: settings.queue }));
+      return route.fulfill({ json: canceled });
     },
   };
   const view = await openApp({ page, context, baseURL }, settings);
@@ -252,9 +350,16 @@ test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
   expect(calls).toEqual([]);
   const channelReads = settings.channelReads;
   await resume.click();
+  await expect(resume).toBeDisabled();
+  await view.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(view.getByText('취소됨', { exact: true })).toBeVisible();
+  releaseResume.resolve();
+  await expect(view.getByText('대기열을 재개했습니다.', { exact: true })).toBeVisible();
+  await expect(view.getByText('취소됨', { exact: true })).toBeVisible();
+  await expect(view.getByRole('button', { name: '취소', exact: true })).toHaveCount(0);
+  releaseRead.resolve();
   await expect(resume).toBeHidden();
-  await expect(view.getByText('대기 중', { exact: true })).toBeVisible();
-  expect(calls).toEqual([['/api/jobs/resume', {}]]);
+  expect(calls).toEqual([['/api/jobs/resume', {}], [`/api/jobs/${jobId}/cancel`, {}]]);
   await expect.poll(() => settings.channelReads).toBeGreaterThan(channelReads);
 
   settings.channel = { ...channel, status: 'REAUTH_REQUIRED' };
@@ -263,7 +368,7 @@ test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
   await view.getByRole('button', { name: 'Google 다시 로그인' }).click();
   await expect(page.getByRole('dialog', { name: 'Google 계정으로 연결' }).getByRole('button', { name: 'Google 로그인 시작' }))
     .toBeVisible();
-  expect(calls).toEqual([['/api/jobs/resume', {}]]);
+  expect(calls).toEqual([['/api/jobs/resume', {}], [`/api/jobs/${jobId}/cancel`, {}]]);
 });
 
 test('retries only thumbnail for an existing video', async ({ page, context, baseURL }) => {
