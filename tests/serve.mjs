@@ -8,6 +8,7 @@ const resources = new Map([
   ['/styles.css', ['styles.css', 'text/css; charset=utf-8']],
   ['/app.js', ['app.js', 'text/javascript; charset=utf-8']],
   ['/api.js', ['api.js', 'text/javascript; charset=utf-8']],
+  ['/drafts.js', ['drafts.js', 'text/javascript; charset=utf-8']],
 ]);
 
 createServer(async (request, response) => {

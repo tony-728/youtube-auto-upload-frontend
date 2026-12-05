@@ -1,4 +1,5 @@
 import { api, ApiError } from './api.js';
+import { descriptionBytes, draftKey, fileName, metadataIssue, newDraft, titleLength } from './drafts.js';
 
 const byId = (id) => document.getElementById(id);
 const loginDialog = byId('login-dialog');
@@ -34,10 +35,42 @@ let channelRevision = 0;
 let appliedChannelRevision = 0;
 
 export const app = {
-  state: { channel: null, view: 'prepare' },
+  state: {
+    channel: null,
+    view: 'prepare',
+    folder: null,
+    drafts: [],
+    selectedKeys: new Set(),
+    activeKey: null,
+    categories: [],
+  },
   refreshChannel,
   showView,
 };
+
+const folderInput = byId('folder');
+const folderStatus = byId('folder-status');
+const scanButton = byId('scan-folder');
+const pickerButton = byId('choose-folder');
+const editor = byId('editor');
+const filesList = byId('files');
+const selectAll = byId('all');
+const bulkButton = byId('bulk');
+const bulkDialog = byId('bulk-dialog');
+const bulkForm = byId('bulk-form');
+const bulkFields = [
+  ['privacy', '공개 범위'],
+  ['madeForKids', '아동용 여부'],
+  ['categoryId', '카테고리'],
+  ['defaultAudioLanguage', '영상 언어'],
+  ['description', '설명'],
+  ['tags', '태그'],
+];
+const sortNames = new Intl.Collator('ko', { numeric: true });
+const rows = new Map();
+let folderRevision = 0;
+let categoryChannelId = null;
+let categoryRequest = null;
 
 function showMessage(element, message) {
   element.textContent = message;
@@ -148,6 +181,301 @@ function showView(view) {
   document.dispatchEvent(new CustomEvent('view-changed', { detail: app.state.view }));
 }
 
+function activeDraft() {
+  return app.state.drafts.find((draft) => draft.key === app.state.activeKey);
+}
+
+function showFolderStatus(message, error = false) {
+  folderStatus.classList.toggle('error', error);
+  showMessage(folderStatus, message);
+}
+
+function updateFolderButtons() {
+  if (!scanButton.dataset.pending) scanButton.disabled = !folderInput.value.trim();
+}
+
+function loadFolderResult({ folder, files }) {
+  const { drafts, selectedKeys, activeKey } = app.state;
+  const previous = new Map(drafts.map((draft) => [draft.key, draft]));
+  const sortedFiles = [...files].sort((first, second) => sortNames.compare(fileName(first), fileName(second)));
+  const nextDrafts = sortedFiles.map((file) => previous.get(draftKey(file)) ?? newDraft(file));
+  app.state.drafts = nextDrafts;
+  app.state.selectedKeys = new Set(nextDrafts
+    .filter(({ key }) => !previous.has(key) || selectedKeys.has(key))
+    .map(({ key }) => key));
+  app.state.activeKey = nextDrafts.some(({ key }) => key === activeKey) ? activeKey : nextDrafts[0]?.key ?? null;
+  app.state.folder = folder;
+  folderInput.value = folder;
+  if (bulkDialog.open) bulkDialog.close();
+  renderFiles();
+  renderEditor();
+}
+
+async function requestFolder(button, path, body, pendingMessage) {
+  if (button.disabled) return;
+  const revision = ++folderRevision;
+  button.dataset.pending = 'true';
+  button.disabled = true;
+  showFolderStatus(pendingMessage);
+  try {
+    const result = await api.request('POST', path, body);
+    if (revision !== folderRevision) return;
+    if (result.status === 'CANCELED') {
+      showFolderStatus('폴더 선택을 취소했습니다.');
+      return;
+    }
+    if (typeof result.folder !== 'string' || !Array.isArray(result.files)) {
+      throw new Error('잘못된 폴더 조회 응답입니다.');
+    }
+    loadFolderResult(result);
+    showFolderStatus(`${result.files.length}개 영상 파일을 불러왔습니다.`);
+  } catch (error) {
+    if (revision !== folderRevision) return;
+    const message = apiMessage(error, '영상 폴더를 불러올 수 없습니다.');
+    showFolderStatus(error.code === 'PICKER_UNAVAILABLE' ? `${message} 경로를 입력해 조회하세요.` : message, true);
+  } finally {
+    delete button.dataset.pending;
+    button.disabled = false;
+    updateFolderButtons();
+  }
+}
+
+function byteLabel(size) {
+  if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GiB`;
+  if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MiB`;
+  if (size >= 1024) return `${(size / 1024).toFixed(1)} KiB`;
+  return `${size} B`;
+}
+
+function renderFiles() {
+  rows.clear();
+  filesList.replaceChildren();
+  byId('file-tools').hidden = app.state.drafts.length === 0;
+  if (app.state.drafts.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'pad muted';
+    empty.textContent = app.state.folder === null
+      ? '영상 폴더를 조회하면 파일이 여기에 표시됩니다.'
+      : '이 폴더에 영상 파일이 없습니다.';
+    filesList.append(empty);
+  }
+  for (const draft of app.state.drafts) {
+    const name = fileName(draft.file);
+    const row = document.createElement('div');
+    row.className = 'file-row';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.setAttribute('aria-label', `${name} 선택`);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) app.state.selectedKeys.add(draft.key);
+      else app.state.selectedKeys.delete(draft.key);
+      renderFileStates();
+    });
+    const button = document.createElement('button');
+    button.className = 'file-button';
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      app.state.activeKey = draft.key;
+      renderEditor();
+    });
+    const filename = document.createElement('strong');
+    filename.textContent = name;
+    const size = document.createElement('small');
+    size.textContent = byteLabel(draft.file.size);
+    button.append(filename, size);
+    const readiness = document.createElement('span');
+    readiness.className = 'readiness';
+    row.append(checkbox, button, readiness);
+    filesList.append(row);
+    rows.set(draft.key, { row, checkbox, button, readiness });
+  }
+}
+
+function showReadiness(badge, issue) {
+  badge.textContent = issue ? '입력 필요' : '준비됨';
+  badge.classList.toggle('incomplete', Boolean(issue));
+}
+
+function renderFileStates() {
+  const { drafts, selectedKeys, activeKey } = app.state;
+  let ready = 0;
+  for (const { key, metadata } of drafts) {
+    const { row, checkbox, button, readiness } = rows.get(key);
+    const issue = metadataIssue(metadata);
+    const active = key === activeKey;
+    row.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+    checkbox.checked = selectedKeys.has(key);
+    if (checkbox.checked && !issue) ready += 1;
+    showReadiness(readiness, issue);
+  }
+  const count = selectedKeys.size;
+  selectAll.checked = count > 0 && count === drafts.length;
+  selectAll.indeterminate = count > 0 && count < drafts.length;
+  bulkButton.disabled = count === 0;
+  byId('selection').textContent = `선택한 영상 ${count}개 · 준비됨 ${ready}개`;
+}
+
+function categoryOptions(select, categoryId) {
+  select.replaceChildren(new Option('선택 안 함', ''));
+  for (const { id, label } of app.state.categories) {
+    select.add(new Option(label, id));
+  }
+  if (categoryId && !app.state.categories.some(({ id }) => id === categoryId)) {
+    select.add(new Option(`카테고리 ${categoryId}`, categoryId));
+  }
+  select.value = categoryId ?? '';
+}
+
+function renderCategories() {
+  categoryOptions(byId('draft-category'), activeDraft()?.metadata.categoryId);
+  if (bulkDialog.open) {
+    const bulkCategory = bulkForm.elements.namedItem('categoryId');
+    categoryOptions(bulkCategory, bulkCategory.value);
+  }
+}
+
+async function requestCategories() {
+  if (!categoryChannelId || categoryRequest) return;
+  const controller = new AbortController();
+  categoryRequest = controller;
+  const status = byId('category-status');
+  const retry = byId('retry-categories');
+  retry.hidden = true;
+  showMessage(status, '카테고리를 불러오는 중입니다.');
+  try {
+    const { categories } = await api.request('GET', '/api/categories', undefined, { signal: controller.signal });
+    if (categoryRequest !== controller) return;
+    if (!Array.isArray(categories)) throw new Error('잘못된 카테고리 조회 응답입니다.');
+    app.state.categories = categories;
+    renderCategories();
+    showMessage(status, '');
+  } catch (error) {
+    if (categoryRequest !== controller) return;
+    showMessage(status, apiMessage(error, '카테고리를 불러올 수 없습니다.'));
+    retry.hidden = false;
+  } finally {
+    if (categoryRequest === controller) categoryRequest = null;
+  }
+}
+
+function updateCategoryChannel() {
+  const channel = app.state.channel;
+  const channelId = channel?.status === 'CONNECTED' ? channel.channelId : null;
+  if (channelId === categoryChannelId) return;
+  categoryChannelId = channelId;
+  categoryRequest?.abort();
+  categoryRequest = null;
+  app.state.categories = [];
+  renderCategories();
+  showMessage(byId('category-status'), '');
+  byId('retry-categories').hidden = true;
+  void requestCategories();
+}
+
+function metadataValue(field, value) {
+  switch (field) {
+    case 'madeForKids':
+    case 'containsSyntheticMedia':
+      return value === '' ? null : value === 'true';
+    case 'categoryId':
+    case 'defaultAudioLanguage':
+      return value || null;
+    case 'tags':
+      return value.split(',').map((tag) => tag.trim()).filter(Boolean);
+    default:
+      return value;
+  }
+}
+
+function renderEditor() {
+  const draft = activeDraft();
+  editor.hidden = !draft;
+  byId('editor-empty').hidden = Boolean(draft);
+  byId('readiness').hidden = !draft;
+  byId('current').textContent = draft ? `${fileName(draft.file)} · ${byteLabel(draft.file.size)}` : '';
+  if (draft) {
+    renderCategories();
+    for (const [field, value] of Object.entries(draft.metadata)) {
+      editor.elements.namedItem(field).value = Array.isArray(value) ? value.join(', ') : value ?? '';
+    }
+  }
+  renderDraftValidation(draft);
+}
+
+function renderDraftValidation(draft) {
+  if (draft) {
+    const { metadata } = draft;
+    const issue = metadataIssue(metadata);
+    byId('title-count').textContent = `${titleLength(metadata.title)} / 100자`;
+    byId('desc-count').textContent = `${descriptionBytes(metadata.description).toLocaleString('ko')} / 5,000바이트`;
+    const descriptions = { title: 'title-count', description: 'desc-count', categoryId: 'category-status' };
+    for (const field of Object.keys(metadata)) {
+      const control = editor.elements.namedItem(field);
+      const invalid = issue?.field === field;
+      if (invalid) control.setAttribute('aria-invalid', 'true');
+      else control.removeAttribute('aria-invalid');
+      const describedBy = [descriptions[field], invalid && 'draft-error'].filter(Boolean).join(' ');
+      if (describedBy) control.setAttribute('aria-describedby', describedBy);
+      else control.removeAttribute('aria-describedby');
+    }
+    showMessage(byId('draft-error'), issue?.message);
+    showReadiness(byId('readiness'), issue);
+  }
+  renderFileStates();
+}
+
+function openBulk() {
+  const draft = activeDraft();
+  const body = byId('bulk-body');
+  body.replaceChildren();
+  byId('bulk-note').textContent = `선택한 ${app.state.selectedKeys.size}개 영상에 체크한 항목을 적용합니다.`;
+  showMessage(byId('bulk-error'), '');
+  for (const [field, label] of bulkFields) {
+    const group = document.createElement('div');
+    group.className = field === 'description' || field === 'tags' ? 'field wide' : 'field';
+    const flagLabel = document.createElement('label');
+    const flag = document.createElement('input');
+    flag.type = 'checkbox';
+    flag.name = `apply-${field}`;
+    flagLabel.append(flag, ` ${label} 적용`);
+    const source = editor.elements.namedItem(field);
+    const control = source.cloneNode(true);
+    for (const attribute of ['id', 'required', 'aria-describedby', 'aria-invalid']) {
+      control.removeAttribute(attribute);
+    }
+    control.setAttribute('aria-label', `공통 ${label}`);
+    const value = draft.metadata[field];
+    control.value = Array.isArray(value) ? value.join(', ') : value ?? '';
+    group.append(flagLabel, control);
+    body.append(group);
+  }
+  bulkDialog.showModal();
+}
+
+function applyBulk(event) {
+  event.preventDefault();
+  const data = new FormData(bulkForm);
+  const updates = bulkFields
+    .filter(([field]) => data.has(`apply-${field}`))
+    .map(([field]) => [field, metadataValue(field, data.get(field))]);
+  if (updates.length === 0) {
+    showMessage(byId('bulk-error'), '적용할 항목을 하나 이상 체크하세요.');
+    return;
+  }
+  const { drafts, selectedKeys } = app.state;
+  for (const draft of drafts) {
+    if (!selectedKeys.has(draft.key)) continue;
+    for (const [field, value] of updates) {
+      draft.metadata[field] = Array.isArray(value) ? [...value] : value;
+    }
+  }
+  renderEditor();
+  bulkDialog.close();
+  showMessage(byId('status'), `${selectedKeys.size}개 영상에 공통 설정을 적용했습니다.`);
+}
+
 function googleAuthorizationUrl(value) {
   const url = new URL(value);
   if (url.origin !== 'https://accounts.google.com' || url.username || url.password) {
@@ -254,6 +582,34 @@ disconnectDialog.addEventListener('cancel', (event) => {
 
 byId('prepare').addEventListener('click', () => showView('prepare'));
 byId('queue').addEventListener('click', () => showView('queue'));
+
+byId('folder-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const folder = folderInput.value.trim();
+  if (folder) void requestFolder(scanButton, '/api/files/scan', { folder }, '영상 폴더를 조회하는 중입니다.');
+});
+folderInput.addEventListener('input', updateFolderButtons);
+pickerButton.addEventListener('click', () => {
+  void requestFolder(pickerButton, '/api/files/pick-folder', {}, 'Windows 폴더 선택 창을 열고 있습니다.');
+});
+selectAll.addEventListener('change', () => {
+  const { drafts } = app.state;
+  app.state.selectedKeys = new Set(selectAll.checked ? drafts.map(({ key }) => key) : []);
+  renderFileStates();
+});
+editor.addEventListener('submit', (event) => event.preventDefault());
+editor.addEventListener('input', ({ target }) => {
+  const draft = activeDraft();
+  if (!draft || !Object.hasOwn(draft.metadata, target.name)) return;
+  draft.metadata[target.name] = metadataValue(target.name, target.value);
+  renderDraftValidation(draft);
+});
+bulkButton.addEventListener('click', openBulk);
+byId('close-bulk').addEventListener('click', () => bulkDialog.close());
+bulkForm.addEventListener('submit', applyBulk);
+byId('retry-categories').addEventListener('click', requestCategories);
+document.addEventListener('channel-changed', updateCategoryChannel);
+
 window.addEventListener('focus', checkChannel);
 oauthChannel.addEventListener('message', (event) => {
   if (event.data !== loginFinished) return;
@@ -261,6 +617,10 @@ oauthChannel.addEventListener('message', (event) => {
   void checkChannel();
 });
 
+renderFiles();
+renderEditor();
+updateFolderButtons();
+pickerButton.disabled = false;
 renderAccount();
 consumeOAuthResult();
 void checkChannel();

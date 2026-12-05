@@ -39,20 +39,77 @@
         <form class="pad" id="folder-form">
           <label for="folder">영상 폴더</label>
           <div class="folder-bar">
-            <input id="folder" type="text" placeholder="C:\Videos" aria-describedby="folder-help" spellcheck="false">
+            <input id="folder" type="text" placeholder="C:\Videos" aria-describedby="folder-help" spellcheck="false" required>
             <button class="btn" id="scan-folder" type="submit" disabled>조회</button>
             <button class="btn" id="choose-folder" type="button" disabled>폴더 선택</button>
           </div>
           <small id="folder-help">폴더 바로 아래에 있는 영상만 표시합니다.</small>
-          <p id="folder-status" role="status" hidden></p>
+          <p class="status" id="folder-status" role="status" hidden></p>
         </form>
-        <div class="list pad" id="files"><p class="muted">영상 폴더를 조회하면 파일이 여기에 표시됩니다.</p></div>
+        <div class="line file-tools" id="file-tools" hidden>
+          <label><input id="all" type="checkbox"> 전체 선택</label>
+          <button class="btn" id="bulk" type="button" disabled>공통 설정 적용</button>
+        </div>
+        <div class="list" id="files"></div>
       </section>
 
       <section class="card" aria-labelledby="editor-title">
-        <div class="line"><h2 id="editor-title">영상 상세정보</h2></div>
-        <form class="pad" id="editor">
-          <p class="muted">영상 파일을 선택해 상세정보를 입력하세요.</p>
+        <div class="line">
+          <div><h2 id="editor-title">영상 상세정보</h2><p id="current" class="muted"></p></div>
+          <span id="readiness" class="readiness" hidden></span>
+        </div>
+        <p class="pad muted" id="editor-empty">영상 파일을 선택해 상세정보를 입력하세요.</p>
+        <form class="pad fields" id="editor" hidden novalidate>
+          <div class="field wide">
+            <label for="draft-title">제목</label>
+            <input id="draft-title" name="title" aria-describedby="title-count" required>
+            <small id="title-count"></small>
+          </div>
+          <div class="field wide">
+            <label for="draft-description">설명</label>
+            <textarea id="draft-description" name="description" rows="4" aria-describedby="desc-count"></textarea>
+            <small id="desc-count"></small>
+          </div>
+          <label class="field">공개 범위
+            <select name="privacy" required>
+              <option value="public">공개</option>
+              <option value="unlisted">일부 공개</option>
+              <option value="private">비공개</option>
+            </select>
+          </label>
+          <label class="field">아동용 여부
+            <select name="madeForKids" required>
+              <option value="false">아동용 아님</option>
+              <option value="true">아동용</option>
+            </select>
+          </label>
+          <div class="field">
+            <label for="draft-category">카테고리</label>
+            <select id="draft-category" name="categoryId" aria-describedby="category-status">
+              <option value="">선택 안 함</option>
+            </select>
+            <small id="category-status" role="status" hidden></small>
+            <button class="btn" id="retry-categories" type="button" hidden>카테고리 다시 조회</button>
+          </div>
+          <label class="field">영상 언어
+            <select name="defaultAudioLanguage">
+              <option value="">선택 안 함</option>
+              <option value="ko">한국어</option>
+              <option value="en">영어</option>
+              <option value="ja">일본어</option>
+            </select>
+          </label>
+          <label class="field">태그
+            <input name="tags" placeholder="부산, 여행, 브이로그">
+          </label>
+          <label class="field">변경 또는 합성 콘텐츠
+            <select name="containsSyntheticMedia">
+              <option value="">선택 안 함</option>
+              <option value="true">예</option>
+              <option value="false">아니요</option>
+            </select>
+          </label>
+          <p class="error wide" id="draft-error" role="status" hidden></p>
         </form>
         <div class="foot">
           <small id="selection">선택한 영상 0개</small>
@@ -67,6 +124,21 @@
     </section>
     <p class="status" id="status" role="status"></p>
   </main>
+
+  <dialog id="bulk-dialog" aria-labelledby="bulk-title">
+    <div class="line"><h2 id="bulk-title">공통 설정 적용</h2></div>
+    <form id="bulk-form" novalidate>
+      <div class="pad fields">
+        <p class="wide muted" id="bulk-note"></p>
+        <div class="fields wide" id="bulk-body"></div>
+        <p class="wide error" id="bulk-error" role="status" hidden></p>
+      </div>
+      <div class="foot">
+        <button class="btn" id="close-bulk" type="button">취소</button>
+        <button class="btn primary" type="submit">적용</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="login-dialog" aria-labelledby="login-title">
     <div class="line"><h2 id="login-title">Google 계정으로 연결</h2></div>

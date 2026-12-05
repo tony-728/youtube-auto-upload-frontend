@@ -107,6 +107,60 @@ h1 + p { margin-top: 5px; }
   background: #fafbf9;
 }
 .list { border-top: 1px solid var(--border); }
+.file-tools { border-top: 1px solid var(--border); border-bottom: 0; }
+.file-tools label { font-size: 13px; }
+.file-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+}
+.file-row + .file-row { border-top: 1px solid var(--border); }
+.file-row:last-child { border-radius: 0 0 13px 13px; }
+.file-row.active { background: #edf3eb; }
+.file-row input, .file-tools input, #bulk-body input[type="checkbox"] { accent-color: var(--green); }
+.file-button {
+  display: grid;
+  padding: 3px 4px;
+  min-width: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.readiness {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #edf3eb;
+  color: var(--green);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.readiness.incomplete { background: #fff1e4; color: #803f1c; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { display: grid; align-content: start; gap: 4px; min-width: 0; font-size: 13px; font-weight: 700; }
+.field input, .field select, .field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid #cbd7ca;
+  border-radius: 7px;
+  background: #fafbf9;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+.field textarea { resize: vertical; }
+.field [aria-invalid="true"] { border-color: #a84a39; }
+.field small { font-weight: 400; }
+.field button { justify-self: start; }
+.wide { grid-column: 1 / -1; }
+#current { overflow-wrap: anywhere; }
+#bulk-body textarea { min-height: 4em; }
+#bulk-body .field input[type="checkbox"] { width: auto; }
 .queue-top { margin-bottom: 10px; }
 
 dialog { width: min(540px, calc(100% - 24px)); max-height: 90vh; padding: 0; color: inherit; }
@@ -124,4 +178,5 @@ dialog .foot { justify-content: flex-end; }
 @media (max-width: 480px) {
   .bar { flex-wrap: wrap; }
   .account { flex: 1 1 auto; }
+  .fields { grid-template-columns: 1fr; }
 }
