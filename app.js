@@ -1,5 +1,6 @@
 import { api, ApiError } from './api.js';
 import { descriptionBytes, draftKey, fileName, metadataIssue, newDraft, titleLength } from './drafts.js';
+import { chooseThumbnail, clearThumbnail, invalidateThumbnailStage, thumbnailIssue, thumbnailPending } from './thumbnails.js';
 
 const byId = (id) => document.getElementById(id);
 const loginDialog = byId('login-dialog');
@@ -53,6 +54,11 @@ const folderStatus = byId('folder-status');
 const scanButton = byId('scan-folder');
 const pickerButton = byId('choose-folder');
 const editor = byId('editor');
+const thumbnailInput = byId('thumb-file');
+const thumbnailClear = byId('thumb-clear');
+const thumbnailPreview = byId('thumb-preview');
+const thumbnailMessage = byId('thumb-message');
+const thumbnailErrors = new WeakMap();
 const filesList = byId('files');
 const selectAll = byId('all');
 const bulkButton = byId('bulk');
@@ -136,6 +142,9 @@ function scheduleDisconnectCheck() {
 function setChannel(channel) {
   const previous = app.state.channel;
   app.state.channel = channel;
+  if (previous?.channelId !== channel.channelId || previous?.status !== channel.status) {
+    for (const draft of app.state.drafts) invalidateThumbnailStage(draft);
+  }
   renderAccount();
   if (channel.status === 'CONNECTED' && previous?.status !== 'CONNECTED' && loginDialog.open) {
     loginDialog.close();
@@ -199,6 +208,10 @@ function loadFolderResult({ folder, files }) {
   const previous = new Map(drafts.map((draft) => [draft.key, draft]));
   const sortedFiles = [...files].sort((first, second) => sortNames.compare(fileName(first), fileName(second)));
   const nextDrafts = sortedFiles.map((file) => previous.get(draftKey(file)) ?? newDraft(file));
+  const nextKeys = new Set(nextDrafts.map(({ key }) => key));
+  for (const draft of drafts) {
+    if (!nextKeys.has(draft.key)) clearThumbnail(draft);
+  }
   app.state.drafts = nextDrafts;
   app.state.selectedKeys = new Set(nextDrafts
     .filter(({ key }) => !previous.has(key) || selectedKeys.has(key))
@@ -299,9 +312,10 @@ function showReadiness(badge, issue) {
 function renderFileStates() {
   const { drafts, selectedKeys, activeKey, categories } = app.state;
   let ready = 0;
-  for (const { key, metadata } of drafts) {
+  for (const draft of drafts) {
+    const { key, metadata } = draft;
     const { row, checkbox, button, readiness } = rows.get(key);
-    const issue = metadataIssue(metadata, categories);
+    const issue = metadataIssue(metadata, categories) ?? thumbnailIssue(draft);
     const active = key === activeKey;
     row.classList.toggle('active', active);
     if (active) button.setAttribute('aria-current', 'true');
@@ -403,6 +417,36 @@ function metadataValue(field, value) {
   }
 }
 
+function updateDraftMetadata(draft, field, value) {
+  const previous = draft.metadata[field];
+  if (Array.isArray(value)) {
+    if (previous.length === value.length && previous.every((tag, index) => tag === value[index])) return;
+  } else if (previous === value) {
+    return;
+  }
+  draft.metadata[field] = value;
+  invalidateThumbnailStage(draft);
+  if (field === 'categoryId') thumbnailErrors.delete(draft);
+}
+
+function renderThumbnail(draft) {
+  const thumbnail = draft?.thumbnail;
+  const pending = thumbnailPending(draft);
+  if (thumbnail) {
+    if (thumbnailPreview.getAttribute('src') !== thumbnail.previewUrl) thumbnailPreview.src = thumbnail.previewUrl;
+  } else {
+    thumbnailPreview.removeAttribute('src');
+  }
+  thumbnailPreview.hidden = !thumbnail;
+  byId('thumb-placeholder').hidden = Boolean(thumbnail);
+  thumbnailClear.hidden = !thumbnail && !pending;
+  showMessage(byId('thumb-name'), thumbnail?.file.name);
+  const message = thumbnailErrors.get(draft) ?? (draft && thumbnailIssue(draft)?.message);
+  thumbnailMessage.classList.toggle('error', Boolean(message) && !pending);
+  thumbnailInput.setAttribute('aria-invalid', String(Boolean(message) && !pending));
+  showMessage(thumbnailMessage, message);
+}
+
 function renderEditor() {
   const draft = activeDraft();
   editor.hidden = !draft;
@@ -435,8 +479,9 @@ function renderDraftValidation(draft) {
       else control.removeAttribute('aria-describedby');
     }
     showMessage(byId('draft-error'), issue?.message);
-    showReadiness(byId('readiness'), issue);
+    showReadiness(byId('readiness'), issue ?? thumbnailIssue(draft));
   }
+  renderThumbnail(draft);
   renderFileStates();
 }
 
@@ -483,7 +528,7 @@ function applyBulk(event) {
   for (const draft of drafts) {
     if (!selectedKeys.has(draft.key)) continue;
     for (const [field, value] of updates) {
-      draft.metadata[field] = Array.isArray(value) ? [...value] : value;
+      updateDraftMetadata(draft, field, Array.isArray(value) ? [...value] : value);
     }
   }
   renderEditor();
@@ -616,7 +661,29 @@ editor.addEventListener('submit', (event) => event.preventDefault());
 editor.addEventListener('input', ({ target }) => {
   const draft = activeDraft();
   if (!draft || !Object.hasOwn(draft.metadata, target.name)) return;
-  draft.metadata[target.name] = metadataValue(target.name, target.value);
+  updateDraftMetadata(draft, target.name, metadataValue(target.name, target.value));
+  renderDraftValidation(draft);
+});
+thumbnailInput.addEventListener('change', async () => {
+  const draft = activeDraft();
+  const [file] = thumbnailInput.files;
+  thumbnailInput.value = '';
+  if (!draft || !file) return;
+  thumbnailErrors.delete(draft);
+  const selection = chooseThumbnail(draft, file);
+  renderDraftValidation(draft);
+  try {
+    await selection;
+  } catch (error) {
+    thumbnailErrors.set(draft, error.message);
+  }
+  renderDraftValidation(activeDraft());
+});
+thumbnailClear.addEventListener('click', () => {
+  const draft = activeDraft();
+  if (!draft) return;
+  clearThumbnail(draft);
+  thumbnailErrors.delete(draft);
   renderDraftValidation(draft);
 });
 bulkButton.addEventListener('click', openBulk);

@@ -109,6 +109,20 @@
               <option value="false">아니요</option>
             </select>
           </label>
+          <div class="thumbnail wide">
+            <div class="thumb-frame">
+              <img id="thumb-preview" alt="선택한 썸네일 미리보기" hidden>
+              <span id="thumb-placeholder">썸네일 없음</span>
+            </div>
+            <div class="field">
+              <label for="thumb-file">썸네일 선택</label>
+              <input id="thumb-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" aria-describedby="thumb-help thumb-message">
+              <small id="thumb-help">JPG 또는 PNG · 최대 50 MiB. 영화 카테고리는 2 MiB.</small>
+              <small id="thumb-name" hidden></small>
+              <small id="thumb-message" role="status" hidden></small>
+              <button class="btn" id="thumb-clear" type="button" hidden>썸네일 삭제</button>
+            </div>
+          </div>
           <p class="error wide" id="draft-error" role="status" hidden></p>
         </form>
         <div class="foot">
