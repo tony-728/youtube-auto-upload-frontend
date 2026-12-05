@@ -165,16 +165,27 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   const response = Promise.withResolvers();
   const releaseStalledConflict = Promise.withResolvers();
   let stalledConflictRead = false;
+  const supersededReads = [];
   const settings = {
     queue: queue([job(), job({ id: otherId, queueOrder: 5, fileName: '다른.mov' })]),
     async change(route, path) {
       calls.push([path, route.request().postDataJSON()]);
       if (path.endsWith(`${otherId}/cancel`)) {
-        settings.read = (read) => {
-          stalledConflictRead = true;
-          delete settings.read;
-          return releaseStalledConflict.promise.then(() => read.fulfill({ json: settings.queue }).catch(() => {}));
-        };
+        if (!stalledConflictRead) {
+          settings.read = (read) => {
+            stalledConflictRead = true;
+            delete settings.read;
+            return releaseStalledConflict.promise.then(() => read.fulfill({ json: settings.queue }).catch(() => {}));
+          };
+        } else {
+          settings.queue = queue(settings.queue.jobs.map((item) => item.id === otherId
+            ? { ...item, status: 'CANCELED', actions: [] } : item));
+          settings.read = (read) => {
+            const release = Promise.withResolvers();
+            supersededReads.push(release);
+            return release.promise.then(() => read.fulfill({ json: settings.queue }));
+          };
+        }
         return route.fulfill({ status: 409, json: error('STATE_CONFLICT', '상태가 변경되었습니다.') });
       }
       await response.promise;
@@ -214,6 +225,31 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toBeVisible();
   await expect(otherCancel).toBeEnabled();
   releaseStalledConflict.resolve();
+
+  await page.clock.runFor(2_000);
+  await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toHaveCount(0);
+  await otherCancel.click();
+  await expect.poll(() => supersededReads.length).toBe(1);
+  for (const index of [0, 1, 2]) {
+    await page.clock.runFor(6_000);
+    await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+    supersededReads[index].resolve();
+    await expect.poll(() => supersededReads.length).toBe(index + 2);
+    await expect(otherCancel).toBeDisabled();
+  }
+  await page.clock.runFor(1_999);
+  await expect(otherCancel).toBeDisabled();
+  await page.clock.runFor(1);
+  await expect(otherCancel).toBeEnabled();
+  await expect(view.getByRole('status').filter({ hasText: /시간.*대기열 상태를 갱신할 수 없습니다/ })).toBeVisible();
+  await expect(view.getByText('작업 상태가 바뀌었습니다.', { exact: true })).toHaveCount(0);
+  const otherRow = view.getByRole('row', { name: /다른\.mov/ });
+  await expect(otherRow.getByText('대기 중', { exact: true })).toBeVisible();
+
+  delete settings.read;
+  supersededReads[3].resolve();
+  await expect(otherRow.getByText('취소됨', { exact: true })).toBeVisible();
+  await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toHaveCount(0);
 });
 
 test('retries with corrected metadata and resolves final ambiguity', async ({ page, context, baseURL }) => {

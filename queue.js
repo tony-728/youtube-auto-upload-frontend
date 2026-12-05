@@ -301,12 +301,17 @@ function stateMessage(job) {
 
 async function refreshAfterConflict() {
   jobsRevision += 1;
+  const revision = channelRevision;
   let timeout;
   try {
-    const deadline = new Promise((resolve) => { timeout = setTimeout(() => resolve(null), 2 * readTimeout); });
-    return await Promise.race([refreshQueue(), deadline]);
-  } catch {
-    return null;
+    const deadline = new Promise((_, reject) => {
+      timeout = setTimeout(() => {
+        const message = '확인 시간이 초과되어 대기열 상태를 갱신할 수 없습니다.';
+        if (revision === channelRevision) showText(byId('queue-error'), message);
+        reject(new DOMException(message, 'TimeoutError'));
+      }, 2 * readTimeout);
+    });
+    return await Promise.race([refreshQueue().catch(() => null), deadline]);
   } finally {
     clearTimeout(timeout);
   }
@@ -342,8 +347,8 @@ async function performJobAction(id, action, makePayload) {
   } catch (error) {
     if (error.status === 409 && revision === channelRevision) {
       const refreshed = await refreshAfterConflict();
-      if (revision === channelRevision) {
-        const current = refreshed?.jobs.find((item) => item.id === id);
+      if (refreshed && revision === channelRevision) {
+        const current = refreshed.jobs.find((item) => item.id === id);
         announce(current ? `작업 상태가 바뀌었습니다. ${stateMessage(current)}` : '작업 상태가 바뀌었습니다.', true);
       }
     }
@@ -361,7 +366,9 @@ async function runDirectAction(id, action) {
   try {
     await runJobAction(id, action);
   } catch (error) {
-    if (revision === channelRevision && error.status !== 409) announce(actionError(error), true);
+    if (revision === channelRevision && error.status !== 409 && error.name !== 'TimeoutError') {
+      announce(actionError(error), true);
+    }
   }
 }
 
@@ -568,7 +575,7 @@ export function initQueue(application, controls) {
     try {
       await resumeQueue();
     } catch (error) {
-      if (revision === channelRevision) announce(actionError(error), true);
+      if (revision === channelRevision && error.name !== 'TimeoutError') announce(actionError(error), true);
     }
   });
   byId('close-job-dialog').addEventListener('click', closeJobDialog);
