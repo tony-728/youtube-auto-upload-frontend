@@ -118,23 +118,22 @@ export async function submitReview(drafts, channel) {
   assertChannel(channelId);
 
   const retrying = canReplay(drafts, channelId);
-  let submission = pendingSubmission;
+  const submission = retrying ? pendingSubmission : {
+    drafts,
+    items: drafts.map((draft) => ({
+      key: draft.key,
+      thumbnailFile: draft.thumbnail?.file ?? null,
+      request: structuredClone({ file: draft.file, metadata: draft.metadata }),
+    })),
+    request: null,
+  };
+  if (!retrying) assertDrafts(submission, drafts);
+
+  const block = await readQueueBlock(channelId);
+  queueCheck = { channelId, block };
+  if (block) throw new Error(blockMessages[block] ?? '대기열이 보류되었습니다.');
+
   if (!retrying) {
-    submission = {
-      drafts,
-      items: drafts.map((draft) => ({
-        key: draft.key,
-        thumbnailFile: draft.thumbnail?.file ?? null,
-        request: structuredClone({ file: draft.file, metadata: draft.metadata }),
-      })),
-      request: null,
-    };
-    assertDrafts(submission, drafts);
-    const block = await readQueueBlock(channelId);
-    if (block) {
-      queueCheck = { channelId, block };
-      throw new Error(blockMessages[block] ?? '대기열이 보류되었습니다.');
-    }
     for (const [index, item] of submission.items.entries()) {
       if (!item.thumbnailFile) continue;
       await app.refreshChannel();
@@ -266,7 +265,7 @@ function updateControls() {
   byId('review-channel-id').textContent = channel?.channelId ?? '';
   const check = queueCheck?.channelId === channel?.channelId ? queueCheck : null;
   const readiness = (!connected && disconnected) || check?.error
-    || (check?.pending && '대기열 상태를 확인하는 중입니다.')
+    || ((!check || check.pending) && '대기열 상태를 확인하는 중입니다.')
     || (check?.block && (blockMessages[check.block] ?? '대기열이 보류되었습니다.')) || '';
   showMessage(byId('review-readiness'), readiness);
   const start = byId('start-review');
@@ -341,7 +340,9 @@ async function startReview() {
     byId('review-order').removeAttribute('aria-busy');
     if (dialog.open) {
       renderRows();
-      updateControls();
+      const channelId = app.state.channel?.channelId;
+      if (connectedTo(channelId) && queueCheck?.channelId !== channelId) void checkAvailability();
+      else updateControls();
       const invalid = byId('review-order').querySelector('li[data-invalid] button');
       (invalid ?? (byId('start-review').disabled ? byId('close-review') : byId('start-review'))).focus();
     }
@@ -396,7 +397,9 @@ export function initReview(application, editReviewedDraft) {
   });
   dialog.addEventListener('close', clearDrag);
   document.addEventListener('channel-changed', () => {
-    if (dialog.open && !submitting) void checkAvailability();
+    if (!dialog.open) return;
+    if (!submitting) void checkAvailability();
+    else if (!connectedTo(queueCheck?.channelId)) queueCheck = null;
   });
 
   list.addEventListener('keydown', (event) => {
