@@ -2,6 +2,7 @@ import { api, ApiError } from './api.js';
 import { descriptionBytes, draftKey, fileName, metadataIssue, newDraft, titleLength } from './drafts.js';
 import { chooseThumbnail, clearThumbnail, invalidateThumbnailStage, thumbnailIssue, thumbnailPending } from './thumbnails.js';
 import { initReview, updateReview } from './review.js';
+import { initQueue } from './queue.js';
 
 const byId = (id) => document.getElementById(id);
 const loginDialog = byId('login-dialog');
@@ -344,27 +345,25 @@ function editReviewedDraft(key, field) {
   (control ?? byId('draft-title')).focus();
 }
 
-function categoryOptions(select, categoryId) {
+function categoryOptions(select, categoryId, showSaved = false) {
   select.replaceChildren(new Option('선택 안 함', ''));
   for (const { id, label } of app.state.categories ?? []) {
     const option = new Option(label, id);
     option.selected = id === categoryId;
     select.add(option);
   }
+  if (showSaved && categoryId && select.value !== categoryId) {
+    const label = app.state.categories === null
+      ? `카테고리 ${categoryId}`
+      : `카테고리 ${categoryId} (목록에 없음)`;
+    const savedOption = new Option(label, categoryId, false, true);
+    savedOption.disabled = true;
+    select.add(savedOption);
+  }
 }
 
 function renderCategories() {
-  const editorCategory = byId('draft-category');
-  const savedCategoryId = activeDraft()?.metadata.categoryId;
-  categoryOptions(editorCategory, savedCategoryId);
-  if (savedCategoryId && editorCategory.value !== savedCategoryId) {
-    const label = app.state.categories === null
-      ? `카테고리 ${savedCategoryId}`
-      : `카테고리 ${savedCategoryId} (목록에 없음)`;
-    const savedOption = new Option(label, savedCategoryId, false, true);
-    savedOption.disabled = true;
-    editorCategory.add(savedOption);
-  }
+  categoryOptions(byId('draft-category'), activeDraft()?.metadata.categoryId, true);
   if (bulkDialog.open) {
     const bulkCategory = bulkForm.elements.namedItem('categoryId');
     const previousValue = bulkCategory.value;
@@ -389,6 +388,7 @@ async function requestCategories() {
     if (!Array.isArray(categories)) throw new Error('잘못된 카테고리 조회 응답입니다.');
     app.state.categories = categories;
     renderCategories();
+    document.dispatchEvent(new Event('categories-changed'));
     renderDraftValidation(activeDraft());
     showMessage(status, '');
   } catch (error) {
@@ -705,7 +705,9 @@ bulkForm.addEventListener('submit', applyBulk);
 byId('retry-categories').addEventListener('click', requestCategories);
 document.addEventListener('channel-changed', updateCategoryChannel);
 
-window.addEventListener('focus', checkChannel);
+window.addEventListener('focus', () => {
+  if (app.state.view !== 'queue') void checkChannel();
+});
 oauthChannel.addEventListener('message', (event) => {
   if (event.data !== loginFinished) return;
   finishLogin('Google 로그인 절차가 끝났습니다. 채널 상태를 다시 확인합니다.');
@@ -713,6 +715,7 @@ oauthChannel.addEventListener('message', (event) => {
 });
 
 initReview(app, editReviewedDraft);
+initQueue(app, { categoryOptions, metadataValue });
 renderFiles();
 renderEditor();
 updateFolderButtons();

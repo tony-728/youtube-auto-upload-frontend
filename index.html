@@ -133,8 +133,29 @@
     </section>
 
     <section id="queue-view" aria-labelledby="queue-title" hidden>
-      <div class="queue-top"><h2 id="queue-title">업로드 대기열</h2></div>
-      <div class="card pad" id="jobs"><p class="muted">등록된 업로드가 없습니다.</p></div>
+      <div class="queue-top">
+        <h2 id="queue-title">업로드 대기열</h2>
+        <span class="muted" id="queue-summary"></span>
+      </div>
+      <div class="review-notice queue-block" id="queue-block" hidden>
+        <p id="queue-block-message" role="status"></p>
+        <button class="btn" id="queue-login" type="button" hidden>Google 다시 로그인</button>
+        <button class="btn" id="queue-resume" type="button" hidden>대기열 재개</button>
+      </div>
+      <p class="error queue-feedback" id="queue-error" role="status" hidden></p>
+      <p class="status queue-feedback" id="queue-feedback" role="status" hidden></p>
+      <div class="card queue-card" id="jobs">
+        <p class="pad muted" id="queue-empty">대기열 상태를 확인하는 중입니다.</p>
+        <table class="queue-table" id="queue-table" aria-labelledby="queue-title" hidden>
+          <thead>
+            <tr>
+              <th scope="col">순서</th><th scope="col">영상</th><th scope="col">공개 범위</th>
+              <th scope="col">상태</th><th scope="col">진행률</th><th scope="col">작업</th>
+            </tr>
+          </thead>
+          <tbody id="queue-rows"></tbody>
+        </table>
+      </div>
     </section>
     <p class="status" id="status" role="status"></p>
   </main>
@@ -172,6 +193,39 @@
     <div class="foot">
       <button class="btn" id="close-review" type="button" autofocus>닫기</button>
       <button class="btn primary" id="start-review" type="button" disabled>업로드 시작</button>
+    </div>
+  </dialog>
+
+  <dialog id="job-dialog" aria-labelledby="job-dialog-title">
+    <div class="line"><h2 id="job-dialog-title"></h2></div>
+    <div class="pad dialog-content">
+      <p class="muted" id="job-dialog-file"></p>
+      <form class="fields" id="job-metadata" novalidate hidden></form>
+      <div class="dialog-content" id="job-resolve" hidden>
+        <p><a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio</a>에서 영상이 올라갔는지 확인하세요.</p>
+        <label><input id="job-studio-checked" type="checkbox"> YouTube Studio에서 업로드 결과를 확인했습니다.</label>
+        <label class="field">영상 ID <input id="job-video-id" autocomplete="off" spellcheck="false"></label>
+        <label><input id="job-restart-confirmed" type="checkbox"> 중복 영상이 생길 수 있습니다. 다시 업로드하는 데 동의합니다.</label>
+      </div>
+      <div class="thumbnail" id="job-thumbnail" hidden>
+        <div class="thumb-frame">
+          <img id="job-thumbnail-preview" alt="새 썸네일 미리보기" hidden>
+          <span id="job-thumbnail-placeholder">새 이미지 없음</span>
+        </div>
+        <label class="field">새 썸네일 파일
+          <input id="job-thumbnail-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" aria-describedby="job-thumbnail-help job-dialog-error">
+          <small id="job-thumbnail-help">JPG 또는 PNG · 최대 50 MiB. 영화 카테고리는 2 MiB.</small>
+        </label>
+      </div>
+      <p class="error" id="job-dialog-error" role="status" hidden></p>
+    </div>
+    <div class="foot">
+      <button class="btn" id="close-job-dialog" type="button" autofocus>닫기</button>
+      <button class="btn primary" id="save-job-metadata" form="job-metadata" type="submit" hidden>수정 후 재시도</button>
+      <button class="btn" id="restart-job" type="button" hidden>다시 업로드</button>
+      <button class="btn primary" id="attach-job-video" type="button" hidden>기존 영상 연결</button>
+      <button class="btn" id="retry-existing-thumbnail" type="button" hidden>기존 이미지 재시도</button>
+      <button class="btn primary" id="retry-new-thumbnail" type="button" hidden>새 이미지로 재시도</button>
     </div>
   </dialog>
 

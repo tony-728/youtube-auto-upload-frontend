@@ -11,6 +11,7 @@ const resources = new Map([
   ['/drafts.js', ['drafts.js', 'text/javascript; charset=utf-8']],
   ['/thumbnails.js', ['thumbnails.js', 'text/javascript; charset=utf-8']],
   ['/review.js', ['review.js', 'text/javascript; charset=utf-8']],
+  ['/queue.js', ['queue.js', 'text/javascript; charset=utf-8']],
 ]);
 
 createServer(async (request, response) => {
