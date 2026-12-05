@@ -34,7 +34,7 @@ export function descriptionBytes(description) {
   return encoder.encode(description).length;
 }
 
-export function metadataIssue(metadata) {
+export function metadataIssue(metadata, categories = null) {
   const {
     title, description, privacy, madeForKids, categoryId, defaultAudioLanguage, tags, containsSyntheticMedia,
   } = metadata;
@@ -59,7 +59,10 @@ export function metadataIssue(metadata) {
   if (typeof madeForKids !== 'boolean') {
     return { field: 'madeForKids', message: '아동용 여부를 선택하세요.' };
   }
-  if (categoryId !== null && (typeof categoryId !== 'string' || !categoryId.trim())) {
+  if (categoryId !== null && (
+    typeof categoryId !== 'string' || !categoryId.trim()
+    || (categories !== null && !categories.some(({ id }) => id === categoryId))
+  )) {
     return { field: 'categoryId', message: '카테고리를 확인하세요.' };
   }
   if (![null, 'ko', 'en', 'ja'].includes(defaultAudioLanguage)) {

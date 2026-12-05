@@ -42,7 +42,7 @@ export const app = {
     drafts: [],
     selectedKeys: new Set(),
     activeKey: null,
-    categories: [],
+    categories: null,
   },
   refreshChannel,
   showView,
@@ -297,11 +297,11 @@ function showReadiness(badge, issue) {
 }
 
 function renderFileStates() {
-  const { drafts, selectedKeys, activeKey } = app.state;
+  const { drafts, selectedKeys, activeKey, categories } = app.state;
   let ready = 0;
   for (const { key, metadata } of drafts) {
     const { row, checkbox, button, readiness } = rows.get(key);
-    const issue = metadataIssue(metadata);
+    const issue = metadataIssue(metadata, categories);
     const active = key === activeKey;
     row.classList.toggle('active', active);
     if (active) button.setAttribute('aria-current', 'true');
@@ -319,20 +319,32 @@ function renderFileStates() {
 
 function categoryOptions(select, categoryId) {
   select.replaceChildren(new Option('선택 안 함', ''));
-  for (const { id, label } of app.state.categories) {
-    select.add(new Option(label, id));
+  for (const { id, label } of app.state.categories ?? []) {
+    const option = new Option(label, id);
+    option.selected = id === categoryId;
+    select.add(option);
   }
-  if (categoryId && !app.state.categories.some(({ id }) => id === categoryId)) {
-    select.add(new Option(`카테고리 ${categoryId}`, categoryId));
-  }
-  select.value = categoryId ?? '';
 }
 
 function renderCategories() {
-  categoryOptions(byId('draft-category'), activeDraft()?.metadata.categoryId);
+  const editorCategory = byId('draft-category');
+  const savedCategoryId = activeDraft()?.metadata.categoryId;
+  categoryOptions(editorCategory, savedCategoryId);
+  if (savedCategoryId && editorCategory.value !== savedCategoryId) {
+    const label = app.state.categories === null
+      ? `카테고리 ${savedCategoryId}`
+      : `카테고리 ${savedCategoryId} (목록에 없음)`;
+    const savedOption = new Option(label, savedCategoryId, false, true);
+    savedOption.disabled = true;
+    editorCategory.add(savedOption);
+  }
   if (bulkDialog.open) {
     const bulkCategory = bulkForm.elements.namedItem('categoryId');
-    categoryOptions(bulkCategory, bulkCategory.value);
+    const previousValue = bulkCategory.value;
+    categoryOptions(bulkCategory, previousValue);
+    if (previousValue !== bulkCategory.value) {
+      bulkForm.elements.namedItem('apply-categoryId').checked = false;
+    }
   }
 }
 
@@ -350,6 +362,7 @@ async function requestCategories() {
     if (!Array.isArray(categories)) throw new Error('잘못된 카테고리 조회 응답입니다.');
     app.state.categories = categories;
     renderCategories();
+    renderDraftValidation(activeDraft());
     showMessage(status, '');
   } catch (error) {
     if (categoryRequest !== controller) return;
@@ -367,8 +380,9 @@ function updateCategoryChannel() {
   categoryChannelId = channelId;
   categoryRequest?.abort();
   categoryRequest = null;
-  app.state.categories = [];
+  app.state.categories = null;
   renderCategories();
+  renderDraftValidation(activeDraft());
   showMessage(byId('category-status'), '');
   byId('retry-categories').hidden = true;
   void requestCategories();
@@ -407,7 +421,7 @@ function renderEditor() {
 function renderDraftValidation(draft) {
   if (draft) {
     const { metadata } = draft;
-    const issue = metadataIssue(metadata);
+    const issue = metadataIssue(metadata, app.state.categories);
     byId('title-count').textContent = `${titleLength(metadata.title)} / 100자`;
     byId('desc-count').textContent = `${descriptionBytes(metadata.description).toLocaleString('ko')} / 5,000바이트`;
     const descriptions = { title: 'title-count', description: 'desc-count', categoryId: 'category-status' };
@@ -447,7 +461,8 @@ function openBulk() {
     }
     control.setAttribute('aria-label', `공통 ${label}`);
     const value = draft.metadata[field];
-    control.value = Array.isArray(value) ? value.join(', ') : value ?? '';
+    if (field === 'categoryId') categoryOptions(control, value);
+    else control.value = Array.isArray(value) ? value.join(', ') : value ?? '';
     group.append(flagLabel, control);
     body.append(group);
   }

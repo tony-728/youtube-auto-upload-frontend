@@ -161,7 +161,8 @@ test('validates defaults and unicode boundaries', async ({ page, context, baseUR
     channel: disconnected,
     categories(route) {
       categoryRequests += 1;
-      if (categoryRequests > 1) return route.fulfill({ json: categories });
+      if (categoryRequests === 2) return route.fulfill({ json: categories });
+      if (categoryRequests > 2) return route.fulfill({ json: { categories: [] } });
       return route.fulfill({
         status: 502,
         json: { code: 'YOUTUBE_UNAVAILABLE', message: '카테고리 조회 실패', itemIndex: null, field: null },
@@ -205,12 +206,35 @@ test('validates defaults and unicode boundaries', async ({ page, context, baseUR
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   const retry = page.getByRole('button', { name: '카테고리 다시 조회' });
   await expect(retry).toBeVisible();
-  await expect(combo(page, '카테고리')).toHaveValue('');
+  const category = combo(page, '카테고리');
+  await expect(category).toHaveValue('');
   await retry.click();
-  await combo(page, '카테고리').selectOption('19');
-  await expect(combo(page, '카테고리')).toHaveValue('19');
+  await category.selectOption('19');
+  await expect(category).toHaveValue('19');
   await expect(retry).toBeHidden();
   await expect(description).toHaveValue('설명');
+
+  handlers.channel = { ...connected, status: 'REAUTH_REQUIRED' };
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByRole('button', { name: 'Google 다시 로그인' })).toBeVisible();
+  await expect(category).toHaveValue('19');
+  await expect(category).not.toHaveAttribute('aria-invalid', 'true');
+  handlers.channel = connected;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(category).toHaveAttribute('aria-invalid', 'true');
+  await expect(category).toHaveValue('19');
+  await expect(category.locator('option[value="19"]')).toBeDisabled();
+  await expect(page.locator('#selection')).toContainText('준비됨 1개');
+
+  await page.getByRole('button', { name: '공통 설정 적용' }).click();
+  const bulk = page.getByRole('dialog', { name: '공통 설정 적용' });
+  const bulkCategory = combo(bulk, '공통 카테고리');
+  await expect(bulkCategory).toHaveValue('');
+  await expect(bulkCategory.locator('option[value="19"]')).toHaveCount(0);
+  await bulk.getByRole('button', { name: '취소' }).click();
+  await category.selectOption('');
+  await expect(category).not.toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#selection')).toContainText('준비됨 2개');
 });
 
 test('applies only checked fields', async ({ page, context, baseURL }) => {
