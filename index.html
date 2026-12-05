@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>유튜브 일괄 업로더</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="bar">
+      <div class="brand"><span class="mark" aria-hidden="true">▶</span>유튜브 일괄 업로더</div>
+      <div class="account">
+        <div class="channel" aria-live="polite">
+          <strong id="channel-name">채널 확인 중</strong>
+          <span class="account-id" id="channel-id" hidden></span>
+        </div>
+        <button class="btn" id="login" type="button" disabled>Google 로그인</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <h1>영상 업로드</h1>
+    <p class="muted">영상 선택 → 상세정보 입력 → 확인 → 대기열</p>
+    <p class="connection" id="connection" role="status" hidden></p>
+    <p class="connection" id="oauth-result" role="status" hidden></p>
+    <p class="error" id="channel-error" role="status" hidden></p>
+
+    <nav class="tabs" aria-label="화면 선택">
+      <button id="prepare" type="button" aria-controls="edit-view" aria-pressed="true">업로드 준비</button>
+      <button id="queue" type="button" aria-controls="queue-view" aria-pressed="false">대기열</button>
+    </nav>
+
+    <section class="grid" id="edit-view">
+      <section class="card" aria-labelledby="files-title">
+        <div class="line"><h2 id="files-title">영상 파일</h2></div>
+        <form class="pad" id="folder-form">
+          <label for="folder">영상 폴더</label>
+          <div class="folder-bar">
+            <input id="folder" type="text" placeholder="C:\Videos" aria-describedby="folder-help" spellcheck="false">
+            <button class="btn" id="scan-folder" type="submit" disabled>조회</button>
+            <button class="btn" id="choose-folder" type="button" disabled>폴더 선택</button>
+          </div>
+          <small id="folder-help">폴더 바로 아래에 있는 영상만 표시합니다.</small>
+          <p id="folder-status" role="status" hidden></p>
+        </form>
+        <div class="list pad" id="files"><p class="muted">영상 폴더를 조회하면 파일이 여기에 표시됩니다.</p></div>
+      </section>
+
+      <section class="card" aria-labelledby="editor-title">
+        <div class="line"><h2 id="editor-title">영상 상세정보</h2></div>
+        <form class="pad" id="editor">
+          <p class="muted">영상 파일을 선택해 상세정보를 입력하세요.</p>
+        </form>
+        <div class="foot">
+          <small id="selection">선택한 영상 0개</small>
+          <button class="btn primary" id="check" type="button" disabled>업로드 전 확인</button>
+        </div>
+      </section>
+    </section>
+
+    <section id="queue-view" aria-labelledby="queue-title" hidden>
+      <div class="queue-top"><h2 id="queue-title">업로드 대기열</h2></div>
+      <div class="card pad" id="jobs"><p class="muted">등록된 업로드가 없습니다.</p></div>
+    </section>
+    <p class="status" id="status" role="status"></p>
+  </main>
+
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <div class="line"><h2 id="login-title">Google 계정으로 연결</h2></div>
+    <div class="pad dialog-content">
+      <div id="account-channel" hidden>
+        <strong id="account-channel-name"></strong>
+        <span class="account-id" id="account-channel-id"></span>
+      </div>
+      <p id="account-description"></p>
+      <ul class="scope-list" id="account-scopes">
+        <li>YouTube 채널 이름과 ID 조회</li>
+        <li>선택한 영상 업로드</li>
+      </ul>
+      <p class="status" id="login-feedback" role="status" hidden></p>
+      <a id="login-fallback" target="_blank" rel="noopener noreferrer" hidden>새 탭에서 Google 로그인</a>
+    </div>
+    <div class="foot">
+      <button class="btn" id="close-login" type="button" autofocus>닫기</button>
+      <button class="btn" id="show-disconnect" type="button" hidden>연결 해제</button>
+      <button class="btn primary" id="start-login" type="button">Google 로그인 시작</button>
+    </div>
+  </dialog>
+
+  <dialog id="disconnect-dialog" aria-labelledby="disconnect-title">
+    <div class="line"><h2 id="disconnect-title">채널 연결 해제</h2></div>
+    <div class="pad dialog-content">
+      <p>연결을 해제하면 진행 중인 업로드가 중단되고 이 PC에 저장된 계정 정보, 대기열, 임시 썸네일, 업로드 기록이 삭제됩니다.</p>
+      <p>앱에 부여한 권한은 <a href="https://security.google.com/settings/security/permissions" target="_blank" rel="noopener noreferrer">Google 계정 연결 관리</a>에서 확인할 수 있습니다. 이미 업로드된 영상은 <a href="https://studio.youtube.com/" target="_blank" rel="noopener noreferrer">YouTube Studio</a>에서 관리하세요.</p>
+      <p class="error" id="disconnect-error" role="status" hidden></p>
+    </div>
+    <div class="foot">
+      <button class="btn" id="cancel-disconnect" type="button" autofocus>취소</button>
+      <button class="btn danger" id="confirm-disconnect" type="button">연결 해제</button>
+    </div>
+  </dialog>
+</body>
+</html>
