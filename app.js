@@ -31,6 +31,7 @@ let loginAttempt = null;
 let disconnectPending = false;
 let disconnectCheck;
 let channelRevision = 0;
+let appliedChannelRevision = 0;
 
 export const app = {
   state: { channel: null, view: 'prepare' },
@@ -103,6 +104,9 @@ function setChannel(channel) {
   const previous = app.state.channel;
   app.state.channel = channel;
   renderAccount();
+  if (channel.status === 'CONNECTED' && previous?.status !== 'CONNECTED' && loginDialog.open) {
+    loginDialog.close();
+  }
   scheduleDisconnectCheck();
   if (previous?.status !== channel.status || previous.channelId !== channel.channelId
       || previous.channelName !== channel.channelName) {
@@ -114,7 +118,8 @@ async function refreshChannel() {
   const revision = ++channelRevision;
   try {
     const channel = await api.request('GET', '/api/channel');
-    if (revision === channelRevision) {
+    if (revision > appliedChannelRevision) {
+      appliedChannelRevision = revision;
       showMessage(byId('channel-error'), '');
       setChannel(channel);
     }
@@ -207,7 +212,7 @@ async function disconnect() {
 
   try {
     const channel = await api.request('POST', '/api/auth/disconnect', {});
-    ++channelRevision;
+    appliedChannelRevision = ++channelRevision;
     showMessage(byId('channel-error'), '');
     setChannel(channel);
     disconnectDialog.close();
@@ -250,11 +255,10 @@ disconnectDialog.addEventListener('cancel', (event) => {
 byId('prepare').addEventListener('click', () => showView('prepare'));
 byId('queue').addEventListener('click', () => showView('queue'));
 window.addEventListener('focus', checkChannel);
-oauthChannel.addEventListener('message', async (event) => {
+oauthChannel.addEventListener('message', (event) => {
   if (event.data !== loginFinished) return;
   finishLogin('Google 로그인 절차가 끝났습니다. 채널 상태를 다시 확인합니다.');
-  const channel = await checkChannel();
-  if (channel?.status === 'CONNECTED' && loginDialog.open) loginDialog.close();
+  void checkChannel();
 });
 
 renderAccount();

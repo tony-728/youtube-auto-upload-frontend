@@ -34,7 +34,14 @@ async function mockAccount(context, baseURL, account) {
   });
 }
 
+function controlFocus() {
+  window.addEventListener('focus', (event) => {
+    if (event.isTrusted) event.stopImmediatePropagation();
+  }, { capture: true });
+}
+
 test('shows disconnected and consumes one login start', async ({ page, context, baseURL }) => {
+  await page.addInitScript(controlFocus);
   const startBodies = [];
   const responseGate = Promise.withResolvers();
   const account = {
@@ -75,10 +82,33 @@ test('shows disconnected and consumes one login start', async ({ page, context, 
   expect(await popup.evaluate(() => window.opener)).toBeNull();
   expect(startBodies).toEqual([{}]);
 
+  const callbackRead = Promise.withResolvers();
+  const releaseCallbackRead = Promise.withResolvers();
+  let callbackRequestPending = true;
+  await page.route(`${baseURL}/api/channel`, async (route) => {
+    if (callbackRequestPending) {
+      callbackRequestPending = false;
+      callbackRead.resolve();
+      await releaseCallbackRead.promise;
+      return route.fulfill({ json: connected });
+    }
+    return route.fulfill({
+      status: 503,
+      json: { code: 'LOCAL_STORAGE_UNAVAILABLE', message: '채널 조회 실패', itemIndex: null, field: null },
+    });
+  });
+
   account.channel = connected;
   await popup.goto('/oauth/google/callback?state=mock&code=mock');
   await expect(popup).toHaveURL(`${baseURL}/?keep=value`);
   await expect(popup.getByText('Google 로그인 절차가 완료되었습니다.')).toBeVisible();
+  await callbackRead.promise;
+  try {
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+    await expect(page.locator('#channel-error')).toHaveText('채널 조회 실패');
+  } finally {
+    releaseCallbackRead.resolve();
+  }
   await expect(page.locator('#channel-name')).toHaveText('여행 기록실');
   await expect(page.getByRole('button', { name: '계정 관리' })).toBeVisible();
   await expect(dialog).toBeHidden();
@@ -92,6 +122,7 @@ test('shows pinned channel on mismatch', async ({ page, context, baseURL }) => {
   };
   await mockAccount(context, baseURL, account);
   await page.clock.install();
+  await page.addInitScript(controlFocus);
   await page.addInitScript(() => { window.open = () => null; });
   await page.goto('/?oauth=connected');
 
@@ -117,6 +148,17 @@ test('shows pinned channel on mismatch', async ({ page, context, baseURL }) => {
   await page.clock.fastForward(5 * 60_000);
   await expect(start).toBeEnabled();
   await expect(fallback).toBeHidden();
+
+  account.channel = disconnected;
+  const callback = await context.newPage();
+  await callback.goto('/?oauth=connected');
+  await expect(page.locator('#channel-name')).toHaveText('채널 연결 전');
+  await expect(dialog).toBeVisible();
+
+  account.channel = connected;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('#channel-name')).toHaveText('여행 기록실');
+  await expect(dialog).toBeHidden();
 });
 
 test('waits for disconnect and restores login', async ({ page, context, baseURL }) => {
@@ -142,14 +184,42 @@ test('waits for disconnect and restores login', async ({ page, context, baseURL 
   await expect(confirm.getByRole('link', { name: 'YouTube Studio' })).toHaveAttribute(
     'href', 'https://studio.youtube.com/',
   );
-  await confirm.getByRole('button', { name: '연결 해제', exact: true }).click();
+  const staleReadStarted = Promise.withResolvers();
+  const releaseStaleRead = Promise.withResolvers();
+  const releaseLaterReads = Promise.withResolvers();
+  let nextReadIsStale = true;
+  await page.route(`${baseURL}/api/channel`, async (route) => {
+    if (nextReadIsStale) {
+      nextReadIsStale = false;
+      staleReadStarted.resolve();
+      await releaseStaleRead.promise;
+      return route.fulfill({ json: connected });
+    }
+    await releaseLaterReads.promise;
+    return route.fallback();
+  });
+  const staleRead = page.evaluate(async () => {
+    const { app } = await import('/app.js');
+    return app.refreshChannel();
+  });
+  await staleReadStarted.promise;
 
-  await expect(page.getByRole('button', { name: 'Google 로그인', exact: true })).toBeDisabled();
-  await expect(page.locator('#channel-name')).toHaveText('채널 연결 해제 중');
+  try {
+    await confirm.getByRole('button', { name: '연결 해제', exact: true }).click();
+    await expect(page.locator('#channel-name')).toHaveText('채널 연결 해제 중');
+  } finally {
+    releaseStaleRead.resolve();
+  }
+  try {
+    expect(await staleRead).toEqual(disconnecting);
+    await expect(page.getByRole('button', { name: 'Google 로그인', exact: true })).toBeDisabled();
+  } finally {
+    account.channel = disconnected;
+    releaseLaterReads.resolve();
+  }
   await expect(page.locator('#channel-id')).toBeHidden();
   expect(disconnectBodies).toEqual([{}]);
 
-  account.channel = disconnected;
   const login = page.getByRole('button', { name: 'Google 로그인', exact: true });
   await expect(login).toBeEnabled();
   await login.click();
