@@ -1,6 +1,7 @@
 import { api, ApiError } from './api.js';
 import { descriptionBytes, draftKey, fileName, metadataIssue, newDraft, titleLength } from './drafts.js';
 import { chooseThumbnail, clearThumbnail, invalidateThumbnailStage, thumbnailIssue, thumbnailPending } from './thumbnails.js';
+import { initReview, updateReview } from './review.js';
 
 const byId = (id) => document.getElementById(id);
 const loginDialog = byId('login-dialog');
@@ -329,6 +330,18 @@ function renderFileStates() {
   selectAll.indeterminate = count > 0 && count < drafts.length;
   bulkButton.disabled = count === 0;
   byId('selection').textContent = `선택한 영상 ${count}개 · 준비됨 ${ready}개`;
+  updateReview();
+}
+
+function editReviewedDraft(key, field) {
+  if (!app.state.drafts.some((draft) => draft.key === key)) return;
+  app.state.activeKey = key;
+  showView('prepare');
+  renderEditor();
+  const control = field === 'thumbnailId' ? thumbnailInput
+    : field === 'file' || field?.startsWith('file.') ? scanButton
+      : editor.elements.namedItem(field?.replace(/^metadata\./, '') ?? '');
+  (control ?? byId('draft-title')).focus();
 }
 
 function categoryOptions(select, categoryId) {
@@ -699,6 +712,7 @@ oauthChannel.addEventListener('message', (event) => {
   void checkChannel();
 });
 
+initReview(app, editReviewedDraft);
 renderFiles();
 renderEditor();
 updateFolderButtons();

@@ -154,6 +154,27 @@
     </form>
   </dialog>
 
+  <dialog id="review-dialog" aria-labelledby="review-title">
+    <div class="line"><h2 id="review-title">업로드 전 확인</h2></div>
+    <div class="pad dialog-content">
+      <div id="review-channel" hidden>
+        <span class="muted">대상 채널</span>
+        <strong id="review-channel-name"></strong>
+        <span class="account-id" id="review-channel-id"></span>
+      </div>
+      <p class="status" id="review-readiness" role="status" hidden></p>
+      <p class="review-notice" id="review-public" hidden>공개로 설정한 영상이 포함되어 있습니다.</p>
+      <p class="muted" id="review-order-help">오른쪽 손잡이를 끌거나 손잡이에 초점을 두고 ↑·↓ 키로 순서를 바꾸세요. 위에서부터 전송 슬롯을 배정하며, 병렬 전송에서는 완료 순서가 달라질 수 있습니다.</p>
+      <ol class="review-order" id="review-order" role="list" aria-label="업로드 순서"></ol>
+      <p class="status" id="review-order-status" role="status"></p>
+      <p class="status" id="review-feedback" role="status" hidden></p>
+    </div>
+    <div class="foot">
+      <button class="btn" id="close-review" type="button" autofocus>닫기</button>
+      <button class="btn primary" id="start-review" type="button" disabled>업로드 시작</button>
+    </div>
+  </dialog>
+
   <dialog id="login-dialog" aria-labelledby="login-title">
     <div class="line"><h2 id="login-title">Google 계정으로 연결</h2></div>
     <div class="pad dialog-content">
