@@ -160,6 +160,21 @@
     <p class="status" id="status" role="status"></p>
   </main>
 
+  <dialog id="folder-browser" aria-labelledby="folder-browser-title">
+    <div class="line"><h2 id="folder-browser-title">영상 폴더 탐색</h2></div>
+    <div class="pad dialog-content">
+      <p class="muted" id="folder-browser-path" tabindex="-1"></p>
+      <button class="btn" id="folder-browser-parent" type="button" disabled>상위 폴더</button>
+      <ul id="folder-browser-list" role="list" aria-label="하위 폴더"></ul>
+      <p class="status" id="folder-browser-status" role="status" hidden></p>
+      <button class="btn" id="folder-browser-retry" type="button" hidden>다시 시도</button>
+    </div>
+    <div class="foot">
+      <button class="btn" id="folder-browser-cancel" type="button" autofocus>취소</button>
+      <button class="btn primary" id="folder-browser-select" type="button" disabled>현재 폴더 선택</button>
+    </div>
+  </dialog>
+
   <dialog id="bulk-dialog" aria-labelledby="bulk-title">
     <div class="line"><h2 id="bulk-title">공통 설정 적용</h2></div>
     <form id="bulk-form" novalidate>
@@ -247,6 +262,7 @@
     <div class="foot">
       <button class="btn" id="close-login" type="button" autofocus>닫기</button>
       <button class="btn" id="show-disconnect" type="button" hidden>연결 해제</button>
+      <button class="btn" id="cancel-login" type="button" hidden>로그인 요청 취소</button>
       <button class="btn primary" id="start-login" type="button">Google 로그인 시작</button>
     </div>
   </dialog>

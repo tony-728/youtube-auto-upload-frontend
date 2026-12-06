@@ -215,6 +215,10 @@ dialog .foot { justify-content: flex-end; }
 .dialog-content { display: grid; gap: 8px; overflow-wrap: anywhere; }
 .dialog-content .status, .dialog-content .error { margin-top: 0; }
 .scope-list { margin: 0; padding-inline-start: 22px; }
+#folder-browser .dialog-content > button { justify-self: start; }
+#folder-browser-list { display: grid; gap: 4px; max-height: 40vh; margin: 0; padding: 0 4px; overflow-y: auto; list-style: none; }
+#folder-browser-list:empty { display: none; }
+#folder-browser-list button { width: 100%; text-align: start; overflow-wrap: anywhere; }
 
 #review-dialog { width: min(640px, calc(100% - 24px)); }
 .review-notice {

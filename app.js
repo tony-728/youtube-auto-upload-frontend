@@ -9,6 +9,7 @@ const loginDialog = byId('login-dialog');
 const disconnectDialog = byId('disconnect-dialog');
 const accountButton = byId('login');
 const startButton = byId('start-login');
+const cancelLoginButton = byId('cancel-login');
 const fallbackLink = byId('login-fallback');
 const loginFeedback = byId('login-feedback');
 const disconnectButton = byId('show-disconnect');
@@ -55,6 +56,13 @@ const folderInput = byId('folder');
 const folderStatus = byId('folder-status');
 const scanButton = byId('scan-folder');
 const pickerButton = byId('choose-folder');
+const folderBrowser = byId('folder-browser');
+const browserPath = byId('folder-browser-path');
+const browserParent = byId('folder-browser-parent');
+const browserList = byId('folder-browser-list');
+const browserStatus = byId('folder-browser-status');
+const browserRetry = byId('folder-browser-retry');
+const browserSelect = byId('folder-browser-select');
 const editor = byId('editor');
 const thumbnailInput = byId('thumb-file');
 const thumbnailClear = byId('thumb-clear');
@@ -77,6 +85,8 @@ const bulkFields = [
 const sortNames = new Intl.Collator('ko', { numeric: true });
 const rows = new Map();
 let folderRevision = 0;
+let browsedFolder = null;
+let folderListRequest = null;
 let categoryChannelId = null;
 let categoryRequest = null;
 
@@ -123,6 +133,8 @@ function renderAccount() {
   byId('account-scopes').hidden = !canStartLogin(status);
   startButton.hidden = !canStartLogin(status);
   startButton.disabled = !canStartLogin(status) || disconnecting || Boolean(loginAttempt);
+  cancelLoginButton.hidden = !canStartLogin(status) || !loginAttempt?.canCancel;
+  cancelLoginButton.disabled = disconnecting || Boolean(loginAttempt?.canceling);
   disconnectButton.hidden = !canDisconnect(status);
   disconnectButton.disabled = !canDisconnect(status) || disconnecting || Boolean(loginAttempt);
   confirmDisconnectButton.disabled = !canDisconnect(status) || disconnecting;
@@ -246,13 +258,97 @@ async function requestFolder(button, path, body, pendingMessage) {
     showFolderStatus(`${result.files.length}개 영상 파일을 불러왔습니다.`);
   } catch (error) {
     if (revision !== folderRevision) return;
-    const message = apiMessage(error, '영상 폴더를 불러올 수 없습니다.');
-    showFolderStatus(error.code === 'PICKER_UNAVAILABLE' ? `${message} 경로를 입력해 조회하세요.` : message, true);
+    if (path === '/api/files/pick-folder' && error instanceof ApiError && error.code === 'PICKER_UNAVAILABLE') {
+      openFolderBrowser();
+      return;
+    }
+    showFolderStatus(apiMessage(error, '영상 폴더를 불러올 수 없습니다.'), true);
   } finally {
     delete button.dataset.pending;
     button.disabled = false;
     updateFolderButtons();
   }
+}
+
+function scanFolder(button, folder) {
+  return requestFolder(button, '/api/files/scan', { folder }, '영상 폴더를 조회하는 중입니다.');
+}
+
+function setFolderBrowserBusy(busy) {
+  browserList.inert = busy;
+  browserParent.disabled = busy || browsedFolder?.parent == null;
+  browserSelect.disabled = busy || !browsedFolder;
+}
+
+async function browseFolders(folder) {
+  folderListRequest?.abort();
+  const request = new AbortController();
+  folderListRequest = request;
+  setFolderBrowserBusy(true);
+  browserRetry.hidden = true;
+  browserStatus.classList.remove('error');
+  showMessage(browserStatus, '폴더 목록을 불러오는 중입니다.');
+  try {
+    const query = folder === undefined ? '' : `?folder=${encodeURIComponent(folder)}`;
+    const result = await api.request('GET', `/api/files/folders${query}`, undefined, {
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
+    });
+    if (folderListRequest !== request) return;
+    if (typeof result.folder !== 'string' || !(result.parent === null || typeof result.parent === 'string')
+        || !Array.isArray(result.directories)
+        || result.directories.some((entry) => typeof entry?.name !== 'string' || typeof entry.path !== 'string')) {
+      throw new Error('잘못된 폴더 목록 응답입니다.');
+    }
+
+    browsedFolder = result;
+    browserPath.textContent = result.folder;
+    browserList.replaceChildren(...result.directories.map(({ name, path }) => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.type = 'button';
+      button.textContent = name;
+      button.addEventListener('click', () => void browseFolders(path));
+      item.append(button);
+      return item;
+    }));
+    showMessage(browserStatus, result.directories.length ? '' : '하위 폴더가 없습니다.');
+  } catch (error) {
+    if (folderListRequest !== request) return;
+    browserStatus.classList.add('error');
+    showMessage(browserStatus, apiMessage(error, '폴더 목록을 불러올 수 없습니다.'));
+    browserRetry.onclick = () => void browseFolders(folder);
+    browserRetry.hidden = false;
+  } finally {
+    if (folderListRequest === request) {
+      folderListRequest = null;
+      setFolderBrowserBusy(false);
+      if (!folderBrowser.contains(document.activeElement)) {
+        (browserRetry.hidden ? browserPath : browserRetry).focus();
+      }
+    }
+  }
+}
+
+function openFolderBrowser() {
+  browsedFolder = null;
+  browserPath.textContent = '';
+  browserList.replaceChildren();
+  showFolderStatus('');
+  folderBrowser.showModal();
+  void browseFolders();
+}
+
+function closeFolderBrowser() {
+  folderListRequest?.abort();
+  folderListRequest = null;
+  folderBrowser.close();
+}
+
+function cancelFolderBrowser() {
+  closeFolderBrowser();
+  pickerButton.focus();
+  showFolderStatus('폴더 선택을 취소했습니다.');
 }
 
 function byteLabel(size) {
@@ -576,6 +672,9 @@ async function startLogin() {
     controller: new AbortController(),
     timer: setTimeout(() => finishLogin('로그인 대기 시간이 지났습니다. 다시 시도하세요.'), 5 * 60_000),
     fallbackUrl: null,
+    popup,
+    canCancel: false,
+    canceling: false,
   };
   loginAttempt = attempt;
   showMessage(loginFeedback, 'Google 로그인이 끝날 때까지 기다려 주세요.');
@@ -590,18 +689,49 @@ async function startLogin() {
       return;
     }
     const url = googleAuthorizationUrl(authorizationUrl);
+    attempt.canCancel = true;
     if (popup && !popup.closed) popup.location.replace(url);
     else {
       attempt.fallbackUrl = url;
       showMessage(loginFeedback, '새 탭에서 Google 로그인 링크를 열어 계속하세요.');
-      renderAccount();
     }
+    renderAccount();
   } catch (error) {
     popup?.close();
     if (loginAttempt === attempt) {
+      if (error instanceof ApiError && error.code === 'AUTH_IN_PROGRESS') {
+        attempt.canCancel = true;
+        showMessage(loginFeedback, '이전 로그인이 대기 중입니다. 실패했거나 창을 닫았다면 로그인 요청을 취소하고 다시 시작하세요.');
+        renderAccount();
+        return;
+      }
       finishLogin(apiMessage(error, 'Google 로그인을 시작할 수 없습니다. 다시 시도하세요.'));
       void checkChannel();
     }
+  }
+}
+
+async function cancelLogin() {
+  const attempt = loginAttempt;
+  if (!attempt?.canCancel || attempt.canceling) return;
+
+  attempt.canceling = true;
+  renderAccount();
+  try {
+    await api.request('POST', '/api/auth/google/cancel', {}, {
+      signal: AbortSignal.any([attempt.controller.signal, AbortSignal.timeout(10_000)]),
+    });
+    if (loginAttempt !== attempt) return;
+    attempt.popup?.close();
+    finishLogin('로그인 요청을 취소했습니다. Google 로그인을 다시 시작할 수 있습니다.');
+    startButton.focus();
+  } catch (error) {
+    if (loginAttempt === attempt) {
+      showMessage(loginFeedback, apiMessage(error, '로그인 요청을 취소할 수 없습니다. 다시 시도하세요.'));
+    }
+  } finally {
+    attempt.canceling = false;
+    renderAccount();
   }
 }
 
@@ -642,6 +772,7 @@ function consumeOAuthResult() {
 accountButton.addEventListener('click', () => loginDialog.showModal());
 byId('close-login').addEventListener('click', () => loginDialog.close());
 startButton.addEventListener('click', startLogin);
+cancelLoginButton.addEventListener('click', cancelLogin);
 disconnectButton.addEventListener('click', () => {
   showMessage(byId('disconnect-error'), '');
   loginDialog.close();
@@ -659,11 +790,22 @@ byId('queue').addEventListener('click', () => showView('queue'));
 byId('folder-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const folder = folderInput.value.trim();
-  if (folder) void requestFolder(scanButton, '/api/files/scan', { folder }, '영상 폴더를 조회하는 중입니다.');
+  if (folder) void scanFolder(scanButton, folder);
 });
 folderInput.addEventListener('input', updateFolderButtons);
 pickerButton.addEventListener('click', () => {
   void requestFolder(pickerButton, '/api/files/pick-folder', {}, 'Windows 폴더 선택 창을 열고 있습니다.');
+});
+browserParent.addEventListener('click', () => void browseFolders(browsedFolder.parent));
+browserSelect.addEventListener('click', () => {
+  const { folder } = browsedFolder;
+  closeFolderBrowser();
+  void scanFolder(pickerButton, folder);
+});
+byId('folder-browser-cancel').addEventListener('click', cancelFolderBrowser);
+folderBrowser.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  cancelFolderBrowser();
 });
 selectAll.addEventListener('change', () => {
   const { drafts } = app.state;

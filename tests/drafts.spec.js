@@ -6,6 +6,11 @@ const b = { path: `${folder}\\여행 10.mov`, size: 4096, modifiedAt: '2026-12-0
 const disconnected = { status: 'DISCONNECTED', channelId: null, channelName: null };
 const connected = { status: 'CONNECTED', channelId: 'UC_F2', channelName: '여행 채널' };
 const categories = { categories: [{ id: '19', label: '여행 및 이벤트' }] };
+const videoRoot = { folder: '/videos', parent: null, directories: [{ name: '여행 & 여름', path: '/videos/여행 & 여름' }] };
+const pickerUnavailable = (route) => route.fulfill({
+  status: 503,
+  json: { code: 'PICKER_UNAVAILABLE', message: '폴더 선택을 사용할 수 없습니다.', itemIndex: null, field: null },
+});
 
 async function openApp({ page, context, baseURL }, handlers = {}) {
   await context.route('**/*', (route) => {
@@ -20,6 +25,8 @@ async function openApp({ page, context, baseURL }, handlers = {}) {
         return handlers.scan?.(route) ?? route.fulfill({ json: { folder, files: [b, a] } });
       case 'POST /api/files/pick-folder':
         return handlers.pick?.(route) ?? route.fulfill({ json: { status: 'CANCELED' } });
+      case 'GET /api/files/folders':
+        return handlers.folders?.(route) ?? route.fulfill({ json: videoRoot });
       case 'GET /api/categories':
         return handlers.categories?.(route) ?? route.fulfill({ json: categories });
       default:
@@ -38,6 +45,8 @@ const fileButton = (page, name) => page.getByRole('button', { name });
 const fileCheck = (page, name) => page.getByRole('checkbox', { name: `${name} 선택`, exact: true });
 const title = (page) => page.getByRole('textbox', { name: '제목', exact: true });
 const combo = (page, name) => page.getByRole('combobox', { name, exact: true });
+const folderBrowser = (page) => page.getByRole('dialog', { name: '영상 폴더 탐색' });
+const chooseFolder = (page) => page.getByRole('button', { name: '폴더 선택', exact: true });
 
 test('scans path and keeps same-file draft', async ({ page, context, baseURL }) => {
   const requestBodies = [];
@@ -87,6 +96,7 @@ test('keeps selection on cancel or a late scan', async ({ page, context, baseURL
   const scanned = { path: 'C:\\늦은 폴더\\늦은 영상.mp4', size: 1, modifiedAt: a.modifiedAt };
   const picked = { path: 'C:\\선택 폴더\\선택한 영상.mp4', size: 2, modifiedAt: b.modifiedAt };
   const pickBodies = [];
+  let directoryRequests = 0;
   let lateScanCount = 0;
   await openApp({ page, context, baseURL }, {
     async scan(route) {
@@ -96,6 +106,10 @@ test('keeps selection on cancel or a late scan', async ({ page, context, baseURL
       lateScanStarted.resolve();
       await pending.promise;
       return route.fulfill({ json: { folder: requestedFolder, files: [scanned] } });
+    },
+    folders(route) {
+      directoryRequests += 1;
+      return route.fulfill({ json: videoRoot });
     },
     pick(route) {
       pickBodies.push(route.request().postDataJSON());
@@ -130,6 +144,8 @@ test('keeps selection on cancel or a late scan', async ({ page, context, baseURL
   await expect(fileButton(page, '늦은 영상.mp4')).toHaveCount(0);
   expect(lateScanCount).toBe(1);
   expect(pickBodies).toEqual([{}, {}]);
+  expect(directoryRequests).toBe(0);
+  await expect(folderBrowser(page)).toBeHidden();
 });
 
 test('renders empty folder and handles unavailable picker', async ({ page, context, baseURL }) => {
@@ -138,21 +154,175 @@ test('renders empty folder and handles unavailable picker', async ({ page, conte
       const { folder: requestedFolder } = route.request().postDataJSON();
       return route.fulfill({ json: { folder: requestedFolder, files: requestedFolder === folder ? [a] : [] } });
     },
-    pick: (route) => route.fulfill({
-      status: 503,
-      json: { code: 'PICKER_UNAVAILABLE', message: '폴더 선택을 사용할 수 없습니다.', itemIndex: null, field: null },
-    }),
+    pick: pickerUnavailable,
   });
   await scan(page);
   await title(page).fill('보존할 제목');
-  await page.getByRole('button', { name: '폴더 선택' }).click();
-  await expect(page.locator('#folder-status')).toContainText('폴더 선택을 사용할 수 없습니다.');
+  await chooseFolder(page).click();
+  const browser = folderBrowser(page);
+  await expect(browser.getByText('/videos', { exact: true })).toBeVisible();
+  await browser.getByRole('button', { name: '취소', exact: true }).click();
+  await expect(browser).toBeHidden();
+  await expect(chooseFolder(page)).toBeFocused();
+  await expect(page.locator('#folder-status')).toContainText('취소');
   await expect(fileCheck(page, '여행 2.MP4')).toBeChecked();
   await expect(title(page)).toHaveValue('보존할 제목');
   await scan(page, 'C:\\빈 폴더');
   await expect(page.locator('#files')).toContainText('영상 파일이 없습니다.');
   await expect(page.getByRole('textbox', { name: '영상 폴더' })).toHaveValue('C:\\빈 폴더');
   await expect(title(page)).toBeHidden();
+});
+
+test('browses encoded Docker folders and scans the selected directory over a pending manual scan', async ({ page, context, baseURL }) => {
+  const child = '/videos/여행 & 여름';
+  const requestQueries = [];
+  const scanBodies = [];
+  const pending = Promise.withResolvers();
+  const pendingStarted = Promise.withResolvers();
+  const selectedVideo = { ...a, path: child + '/해변.mp4' };
+  await openApp({ page, context, baseURL }, {
+    pick: pickerUnavailable,
+    folders(route) {
+      const url = new URL(route.request().url());
+      requestQueries.push(url.search);
+      const requestedFolder = url.searchParams.get('folder');
+      return route.fulfill({ json: requestedFolder === child
+        ? { folder: child, parent: '/videos', directories: [] }
+        : videoRoot });
+    },
+    async scan(route) {
+      const body = route.request().postDataJSON();
+      scanBodies.push(body);
+      if (body.folder === child) return route.fulfill({ json: { folder: child, files: [selectedVideo] } });
+      pendingStarted.resolve();
+      await pending.promise;
+      return route.fulfill({ json: { folder, files: [a] } });
+    },
+  });
+  try {
+    await scan(page);
+    await pendingStarted.promise;
+    await chooseFolder(page).click();
+    const browser = folderBrowser(page);
+    const up = browser.getByRole('button', { name: '상위 폴더' });
+    const directory = browser.getByRole('button', { name: '여행 & 여름' });
+    await expect(directory).toBeVisible();
+    await expect(up).toBeDisabled();
+    await directory.click();
+    await expect(browser.getByText(child, { exact: true })).toBeVisible();
+    await expect(browser.getByText('하위 폴더가 없습니다.')).toBeVisible();
+    await up.click();
+    await expect(browser.getByText('/videos', { exact: true })).toBeVisible();
+    await directory.click();
+    await expect(browser.getByText(child, { exact: true })).toBeVisible();
+    await browser.getByRole('button', { name: '현재 폴더 선택' }).click();
+    await expect(browser).toBeHidden();
+    await expect(fileButton(page, '해변.mp4')).toBeVisible();
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.getByRole('button', { name: '조회', exact: true })).toBeEnabled();
+  await expect(page.getByRole('textbox', { name: '영상 폴더' })).toHaveValue(child);
+  await expect(page.locator('#files button')).toHaveText([/해변\.mp4/]);
+  expect(requestQueries).toEqual([
+    '',
+    '?folder=%2Fvideos%2F%EC%97%AC%ED%96%89%20%26%20%EC%97%AC%EB%A6%84',
+    '?folder=%2Fvideos',
+    '?folder=%2Fvideos%2F%EC%97%AC%ED%96%89%20%26%20%EC%97%AC%EB%A6%84',
+  ]);
+  expect(scanBodies).toEqual([{ folder }, { folder: child }]);
+});
+
+test('retries a failed folder listing and keeps the last loaded directory on navigation errors', async ({ page, context, baseURL }) => {
+  let listings = 0;
+  await openApp({ page, context, baseURL }, {
+    pick: pickerUnavailable,
+    folders(route) {
+      listings += 1;
+      if (listings === 2 || listings === 4) {
+        return route.fulfill({ json: listings === 2 ? videoRoot
+          : { folder: '/videos/여행 & 여름', parent: '/videos', directories: [] } });
+      }
+      return route.fulfill({ status: 404, json: {
+        code: 'FOLDER_NOT_FOUND', message: '영상 폴더를 찾을 수 없습니다.', itemIndex: null, field: null,
+      } });
+    },
+  });
+  await chooseFolder(page).click();
+  const browser = folderBrowser(page);
+  const retry = browser.getByRole('button', { name: '다시 시도' });
+  const select = browser.getByRole('button', { name: '현재 폴더 선택' });
+  await expect(browser.getByRole('status')).toContainText('영상 폴더를 찾을 수 없습니다.');
+  await expect(select).toBeDisabled();
+  await retry.click();
+  await browser.getByRole('button', { name: '여행 & 여름' }).click();
+  await expect(browser.getByRole('status')).toContainText('영상 폴더를 찾을 수 없습니다.');
+  await expect(browser.getByText('/videos', { exact: true })).toBeVisible();
+  await expect(select).toBeEnabled();
+  await retry.click();
+  await expect(browser.getByText('/videos/여행 & 여름', { exact: true })).toBeVisible();
+});
+
+test('cancels a pending listing and ignores its result after reopening the browser', async ({ page, context, baseURL }) => {
+  const pendingListing = Promise.withResolvers();
+  const listingStarted = Promise.withResolvers();
+  const lateListingSent = Promise.withResolvers();
+  let listingCount = 0;
+  await openApp({ page, context, baseURL }, {
+    pick: pickerUnavailable,
+    async folders(route) {
+      listingCount += 1;
+      if (listingCount !== 1) return route.fulfill({ json: videoRoot });
+      listingStarted.resolve(route.request());
+      await pendingListing.promise;
+      try {
+        await route.fulfill({ json: { folder: '/videos', parent: null, directories: [{ name: '늦은 목록', path: '/videos/late' }] } });
+      } finally {
+        lateListingSent.resolve();
+      }
+    },
+  });
+  await scan(page);
+  await title(page).fill('취소해도 유지할 제목');
+  try {
+    await chooseFolder(page).click();
+    const browser = folderBrowser(page);
+    await expect(browser).toBeVisible();
+    const oldRequest = await listingStarted.promise;
+    const aborted = page.waitForEvent('requestfailed', (request) => request === oldRequest);
+    await expect(browser.getByRole('button', { name: '현재 폴더 선택' })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await aborted;
+    await expect(browser).toBeHidden();
+    await expect(title(page)).toHaveValue('취소해도 유지할 제목');
+    await chooseFolder(page).click();
+    await expect(browser.getByRole('button', { name: '여행 & 여름' })).toBeVisible();
+    pendingListing.resolve();
+    await lateListingSent.promise;
+    await expect(browser.getByRole('button', { name: '늦은 목록' })).toHaveCount(0);
+    await browser.getByRole('button', { name: '취소', exact: true }).click();
+  } finally {
+    pendingListing.resolve();
+  }
+  await expect(title(page)).toHaveValue('취소해도 유지할 제목');
+  await expect(page.getByRole('textbox', { name: '영상 폴더' })).toHaveValue(folder);
+});
+
+test('keeps non-fallback native picker errors in the main form', async ({ page, context, baseURL }) => {
+  let directoryRequests = 0;
+  await openApp({ page, context, baseURL }, {
+    pick: (route) => route.fulfill({ status: 409, json: {
+      code: 'PICKER_BUSY', message: '폴더 선택 창이 이미 열려 있습니다.', itemIndex: null, field: null,
+    } }),
+    folders(route) {
+      directoryRequests += 1;
+      return route.fulfill({ json: videoRoot });
+    },
+  });
+  await chooseFolder(page).click();
+  await expect(page.locator('#folder-status')).toContainText('이미 열려 있습니다.');
+  await expect(folderBrowser(page)).toBeHidden();
+  expect(directoryRequests).toBe(0);
 });
 
 test('validates defaults and unicode boundaries', async ({ page, context, baseURL }) => {

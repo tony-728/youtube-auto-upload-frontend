@@ -20,6 +20,8 @@ async function mockAccount(context, baseURL, account) {
         return route.fulfill({ json: account.channel });
       case 'POST /api/auth/google/start':
         return account.start(route);
+      case 'POST /api/auth/google/cancel':
+        return account.cancelLogin(route);
       case 'POST /api/auth/disconnect':
         return account.disconnect(route);
       case 'GET /api/jobs':
@@ -112,6 +114,50 @@ test('shows disconnected and consumes one login start', async ({ page, context, 
   await expect(page.locator('#channel-name')).toHaveText('여행 기록실');
   await expect(page.getByRole('button', { name: '계정 관리' })).toBeVisible();
   await expect(dialog).toBeHidden();
+});
+
+test('clears an abandoned login and lets the user retry', async ({ page, context, baseURL }) => {
+  await page.addInitScript(() => { window.open = () => null; });
+  let pending = true;
+  let cancels = 0;
+  await mockAccount(context, baseURL, {
+    channel: disconnected,
+    async start(route) {
+      if (pending) {
+        return route.fulfill({
+          status: 409,
+          json: { code: 'AUTH_IN_PROGRESS', message: '진행 중인 Google 연결을 완료해 주세요.' },
+        });
+      }
+      pending = true;
+      return route.fulfill({ json: { authorizationUrl } });
+    },
+    async cancelLogin(route) {
+      expect(route.request().postDataJSON()).toEqual({});
+      pending = false;
+      cancels++;
+      return route.fulfill({ json: {} });
+    },
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Google 로그인', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Google 계정으로 연결' });
+  const start = dialog.getByRole('button', { name: 'Google 로그인 시작' });
+  const cancel = dialog.getByRole('button', { name: '로그인 요청 취소' });
+
+  await start.click();
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  await expect(start).toBeEnabled();
+  expect(cancels).toBe(1);
+
+  await start.click();
+  await expect(dialog.getByRole('link', { name: '새 탭에서 Google 로그인' })).toHaveAttribute('href', authorizationUrl);
+  await cancel.click();
+  await expect(dialog.getByRole('link', { name: '새 탭에서 Google 로그인' })).toBeHidden();
+  await expect(start).toBeEnabled();
+  expect(cancels).toBe(2);
 });
 
 test('shows pinned channel on mismatch', async ({ page, context, baseURL }) => {
