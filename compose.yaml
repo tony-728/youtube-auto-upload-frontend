@@ -1,0 +1,27 @@
+services:
+  frontend:
+    image: auto-youtube-frontend:local
+    ports:
+      - "127.0.0.1:8765:8765"
+    depends_on:
+      - backend
+
+  backend:
+    image: auto-youtube-backend:local
+    volumes:
+      - uploader-data:/data
+      - type: bind
+        source: ./videos
+        target: /videos
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./secrets
+        target: /run/uploader-secrets
+        read_only: true
+        bind:
+          create_host_path: false
+
+volumes:
+  uploader-data:
