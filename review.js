@@ -1,4 +1,4 @@
-import { api, ApiError } from './api.js';
+import { api, mutationOutcomeUnknown, requestDeadline } from './api.js';
 import { fileName, metadataIssue } from './drafts.js';
 import { invalidateThumbnailStage, stageThumbnail, thumbnailIssue } from './thumbnails.js';
 
@@ -7,6 +7,7 @@ const disconnected = '업로드를 시작하려면 YouTube 채널을 연결하�
 const channelChanged = '대상 채널 상태가 바뀌었습니다. 대상 채널을 다시 확인하세요.';
 const changedDrafts = '선택한 영상이나 설정이 바뀌었습니다. 창을 닫고 다시 확인하세요.';
 const uncertainResult = '등록 결과를 확인할 수 없습니다. 같은 요청을 다시 보내 결과를 확인하세요.';
+const submissionTimeout = 30_000;
 const blockMessages = {
   AUTH_REQUIRED: '로그인 갱신까지 대기열이 보류되었습니다.',
   CHANNEL_MISMATCH: '기존 채널을 다시 연결할 때까지 대기열이 보류되었습니다.',
@@ -65,8 +66,8 @@ function assertChannel(channelId) {
   if (!connectedTo(channelId)) throw new Error(channelChanged);
 }
 
-async function readQueueBlock(channelId) {
-  const queue = await api.request('GET', '/api/jobs');
+async function readQueueBlock(channelId, signal) {
+  const queue = await api.request('GET', '/api/jobs', undefined, { signal });
   assertChannel(channelId);
   if (queue.channelId !== channelId) throw new Error(channelChanged);
   if (!Object.hasOwn(queue, 'blockReason')) throw new Error('대기열 상태를 확인할 수 없습니다.');
@@ -102,19 +103,23 @@ function resultMatches(result, count) {
       && ['CREATED', 'DUPLICATE'].includes(item.outcome));
 }
 
-function ambiguous(error) {
-  return !(error instanceof ApiError) || error.code === 'INVALID_RESPONSE'
-    || (error.status >= 500 && error.code !== 'QUOTA_EXCEEDED');
-}
-
 function canReplay(drafts, channelId) {
   return pendingSubmission?.drafts === drafts && pendingSubmission.request.channelId === channelId;
 }
 
 export async function submitReview(drafts, channel) {
+  const deadline = requestDeadline('업로드 등록 확인 시간이 초과되었습니다. 다시 시도하세요.', submissionTimeout);
+  try {
+    return await submitBeforeDeadline(drafts, channel, deadline.signal);
+  } finally {
+    deadline.clear();
+  }
+}
+
+async function submitBeforeDeadline(drafts, channel, signal) {
   const channelId = channel?.channelId;
   if (channel?.status !== 'CONNECTED' || !drafts.length) throw new Error(disconnected);
-  await app.refreshChannel();
+  await app.refreshChannel({ signal });
   assertChannel(channelId);
 
   const retrying = canReplay(drafts, channelId);
@@ -129,35 +134,41 @@ export async function submitReview(drafts, channel) {
   };
   if (!retrying) assertDrafts(submission, drafts);
 
-  const block = await readQueueBlock(channelId);
+  const block = await readQueueBlock(channelId, signal);
   queueCheck = { channelId, block };
   if (block) throw new Error(blockMessages[block] ?? '대기열이 보류되었습니다.');
 
   if (!retrying) {
     for (const [index, item] of submission.items.entries()) {
       if (!item.thumbnailFile) continue;
-      await app.refreshChannel();
+      await app.refreshChannel({ signal });
       assertChannel(channelId);
       assertDrafts(submission, drafts);
       try {
-        item.request.thumbnailId = await stageThumbnail(drafts[index], channelId);
+        item.request.thumbnailId = await stageThumbnail(drafts[index], channelId, { signal });
       } catch (error) {
-        rowError = { key: item.key, field: 'thumbnailId', message: error.message };
+        if (!signal.aborted) rowError = { key: item.key, field: 'thumbnailId', message: error.message };
         throw error;
       }
     }
-    await app.refreshChannel();
+    await app.refreshChannel({ signal });
     assertDrafts(submission, drafts);
+    if (submission.items.some(({ request }, index) => request.thumbnailId
+        && (drafts[index].thumbnail.thumbnailId !== request.thumbnailId
+          || drafts[index].thumbnail.stagedChannelId !== channelId))) {
+      throw new Error('임시 썸네일 등록 상태가 바뀌었습니다. 다시 시도하세요.');
+    }
     submission.request = { channelId, submissionId: crypto.randomUUID(), items: submission.items.map(({ request }) => request) };
   }
 
   assertChannel(channelId);
+  signal.throwIfAborted();
   let result;
   try {
-    result = await api.request('POST', '/api/jobs', submission.request);
+    result = await api.request('POST', '/api/jobs', submission.request, { signal });
     if (!resultMatches(result, drafts.length)) throw new Error(uncertainResult);
   } catch (error) {
-    if (ambiguous(error)) {
+    if (mutationOutcomeUnknown(error)) {
       pendingSubmission = submission;
       throw new Error(uncertainResult, { cause: error });
     }
@@ -286,11 +297,13 @@ async function checkAvailability() {
   const check = { channelId, pending: true };
   queueCheck = check;
   updateControls();
+  const deadline = requestDeadline('대기열 확인 시간이 초과되었습니다. 창을 닫고 다시 확인하세요.');
   try {
-    check.block = await readQueueBlock(channelId);
+    check.block = await readQueueBlock(channelId, deadline.signal);
   } catch (error) {
     check.error = error instanceof TypeError ? '대기열 상태를 확인할 수 없습니다. 창을 닫고 다시 확인하세요.' : error.message;
   } finally {
+    deadline.clear();
     check.pending = false;
     if (queueCheck === check && byId('review-dialog').open && !submitting) updateControls();
   }

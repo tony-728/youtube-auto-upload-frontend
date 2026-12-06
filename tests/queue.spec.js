@@ -164,12 +164,17 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   const calls = [];
   const response = Promise.withResolvers();
   const releaseStalledConflict = Promise.withResolvers();
+  const releaseCancel = Promise.withResolvers();
   let stalledConflictRead = false;
   const supersededReads = [];
   const settings = {
     queue: queue([job(), job({ id: otherId, queueOrder: 5, fileName: '다른.mov' })]),
     async change(route, path) {
       calls.push([path, route.request().postDataJSON()]);
+      if (calls.length === 4) {
+        await releaseCancel.promise;
+        return route.abort('failed').catch(() => {});
+      }
       if (path.endsWith(`${otherId}/cancel`)) {
         if (!stalledConflictRead) {
           settings.read = (read) => {
@@ -250,6 +255,25 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   supersededReads[3].resolve();
   await expect(otherRow.getByText('취소됨', { exact: true })).toBeVisible();
   await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toHaveCount(0);
+
+  const waiting = job({ id: otherId, queueOrder: 5, fileName: '다른.mov' });
+  settings.queue = queue([waiting]);
+  await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+  await otherCancel.focus();
+  await otherCancel.press('Enter');
+  await expect.poll(() => calls.length).toBe(4);
+  await expect(otherCancel).toHaveAttribute('aria-disabled', 'true');
+  await page.clock.runFor(9_999);
+  settings.queue = queue([{ ...waiting, status: 'CANCELED', actions: [] }]);
+  const cancelAborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => new URL(request.url()).pathname === `/api/jobs/${otherId}/cancel` });
+  await page.clock.runFor(1);
+  await cancelAborted;
+  await expect(view.getByRole('status').filter({ hasText: /결과를 확인할 수 없습니다/ })).toBeVisible({ timeout: 2_000 });
+  await expect(otherRow.getByText('취소됨', { exact: true })).toBeFocused();
+  await expect(otherCancel).toHaveCount(0);
+  expect(calls).toHaveLength(4);
+  releaseCancel.resolve();
 });
 
 test('retries with corrected metadata and resolves final ambiguity', async ({ page, context, baseURL }) => {
@@ -360,8 +384,11 @@ test('retries with corrected metadata and resolves final ambiguity', async ({ pa
 });
 
 test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
   const calls = [];
   const releaseResume = Promise.withResolvers();
+  const releaseStalledResume = Promise.withResolvers();
   const releaseRead = Promise.withResolvers();
   const settings = {
     queue: queue([job({ status: 'BLOCKED', failureCode: 'QUOTA_EXCEEDED', actions: ['CANCEL'] })],
@@ -369,6 +396,10 @@ test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
     async change(route, path) {
       calls.push([path, route.request().postDataJSON()]);
       if (path === '/api/jobs/resume') {
+        if (calls.length === 3) {
+          await releaseStalledResume.promise;
+          return route.abort('failed').catch(() => {});
+        }
         await releaseResume.promise;
         settings.queue = queue(settings.queue.jobs);
         return route.fulfill({ json: queue([job()]) });
@@ -398,32 +429,59 @@ test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
   expect(calls).toEqual([['/api/jobs/resume', {}], [`/api/jobs/${jobId}/cancel`, {}]]);
   await expect.poll(() => settings.channelReads).toBeGreaterThan(channelReads);
 
+  settings.queue = queue([job({ status: 'CANCELED', actions: [] })], { blockReason: 'QUOTA_EXCEEDED' });
+  await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+  await resume.click();
+  await expect.poll(() => calls.length).toBe(3);
+  await expect(resume).toBeDisabled();
+  const resumeAborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => new URL(request.url()).pathname === '/api/jobs/resume' });
+  await page.clock.runFor(10_000);
+  await resumeAborted;
+  await expect(view.getByRole('status').filter({ hasText: /결과를 확인할 수 없습니다/ })).toBeVisible({ timeout: 2_000 });
+  await expect(resume).toBeEnabled();
+  await expect(resume).toBeFocused();
+  await expect(view.getByText('취소됨', { exact: true })).toBeVisible();
+  expect(calls).toHaveLength(3);
+  releaseStalledResume.resolve();
+
   settings.channel = { ...channel, status: 'REAUTH_REQUIRED' };
   settings.queue = queue([job({ status: 'BLOCKED', failureCode: 'AUTH_REQUIRED' })], { blockReason: 'AUTH_REQUIRED' });
   await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
   await view.getByRole('button', { name: 'Google 다시 로그인' }).click();
   await expect(page.getByRole('dialog', { name: 'Google 계정으로 연결' }).getByRole('button', { name: 'Google 로그인 시작' }))
     .toBeVisible();
-  expect(calls).toEqual([['/api/jobs/resume', {}], [`/api/jobs/${jobId}/cancel`, {}]]);
+  expect(calls).toEqual([['/api/jobs/resume', {}], [`/api/jobs/${jobId}/cancel`, {}], ['/api/jobs/resume', {}]]);
 });
 
 test('retries only thumbnail for an existing video', async ({ page, context, baseURL }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
   let calls = [];
+  let stages = 0;
   const payloads = [];
+  const releaseStage = Promise.withResolvers();
+  const freshId = '00000000-0000-4000-8000-000000000004';
   const existing = job({ status: 'DONE', videoId: 'video/id&01', confirmedBytes: 8, thumbnailName: '기존.png',
     thumbnailStatus: 'FAILED', thumbnailFailureCode: 'THUMBNAIL_SOURCE_MISSING', actions: ['RETRY_THUMBNAIL'] });
   const settings = {
     queue: queue([existing]),
-    change(route, path) {
+    async change(route, path) {
       calls.push(path);
       if (path === '/api/thumbnails') {
         expect(route.request().headers()['content-type']).toContain('multipart/form-data');
         expect(route.request().postDataBuffer().includes(Buffer.from('name="file"; filename="new-cover.png"'))).toBe(true);
-        return route.fulfill({ status: 201, json: { thumbnailId } });
+        stages += 1;
+        if (stages === 1) {
+          await releaseStage.promise;
+          return route.fulfill({ status: 201, json: { thumbnailId } }).catch(() => {});
+        }
+        return route.fulfill({ status: 201, json: { thumbnailId: stages === 2 ? thumbnailId : freshId } });
       }
       const payload = route.request().postDataJSON();
       payloads.push(payload);
       if (!payload.thumbnailId) return route.fulfill({ status: 422, json: error('THUMBNAIL_REPLACEMENT_REQUIRED', '새 썸네일 파일을 선택하세요.') });
+      if (payload.thumbnailId === thumbnailId) return route.fulfill({ status: 404, json: error('THUMBNAIL_NOT_FOUND', '등록한 썸네일이 만료되었습니다.') });
       const result = { ...existing, thumbnailName: 'new-cover.png', thumbnailStatus: 'WAITING_PROCESSING',
         thumbnailFailureCode: null, actions: [] };
       settings.queue = queue([result]);
@@ -446,11 +504,31 @@ test('retries only thumbnail for an existing video', async ({ page, context, bas
   const png = await page.evaluate(() => document.createElement('canvas').toDataURL().split(',')[1]);
   await input.setInputFiles({ name: 'new-cover.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
   await expect(thumbnail.getByRole('img', { name: '새 썸네일 미리보기' })).toBeVisible();
-  await thumbnail.getByRole('button', { name: '새 이미지로 재시도' }).click();
+  const retryNew = thumbnail.getByRole('button', { name: '새 이미지로 재시도' });
+  const close = thumbnail.getByRole('button', { name: '닫기' });
+  await retryNew.click();
+  await expect.poll(() => stages).toBe(1);
+  await expect(close).toBeDisabled();
+  const stageAborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => new URL(request.url()).pathname === '/api/thumbnails' });
+  await page.clock.runFor(10_000);
+  await stageAborted;
+  await expect(thumbnail.getByText(/시간이 초과/)).toBeVisible({ timeout: 2_000 });
+  await expect(close).toBeEnabled();
+  await expect(retryNew).toBeEnabled();
+  await expect(retryNew).toBeFocused();
+  expect(calls).toEqual(['/api/thumbnails']);
+  releaseStage.resolve();
+
+  await retryNew.click();
+  await expect(thumbnail.getByText(/만료/)).toBeVisible();
+  await expect(thumbnail.getByRole('img', { name: '새 썸네일 미리보기' })).toBeVisible();
+  await retryNew.click();
   await expect(thumbnail).toBeHidden();
   await expect(view.getByText(/썸네일 적용 대기/)).toBeVisible();
   await expect(view.getByText('업로드 완료', { exact: true })).toBeVisible();
   await expect(watch).toHaveAttribute('href', 'https://www.youtube.com/watch?v=video%2Fid%2601');
-  expect(calls).toEqual(['/api/thumbnails', '/api/jobs/' + jobId + '/thumbnail/retry']);
-  expect(payloads).toEqual([{}, { thumbnailId }]);
+  const retryPath = '/api/jobs/' + jobId + '/thumbnail/retry';
+  expect(calls).toEqual(['/api/thumbnails', '/api/thumbnails', retryPath, '/api/thumbnails', retryPath]);
+  expect(payloads).toEqual([{}, { thumbnailId }, { thumbnailId: freshId }]);
 });

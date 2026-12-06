@@ -1,6 +1,6 @@
-import { api, ApiError } from './api.js';
+import { api, ApiError, mutationOutcomeUnknown, requestDeadline } from './api.js';
 import { metadataIssue } from './drafts.js';
-import { chooseThumbnail, clearThumbnail, stageThumbnail } from './thumbnails.js';
+import { chooseThumbnail, clearThumbnail, invalidateThumbnailStage, stageThumbnail } from './thumbnails.js';
 
 const pollDelay = 2_000;
 const readTimeout = 10_000;
@@ -48,6 +48,7 @@ const metadataLabels = {
 const numberFormat = new Intl.NumberFormat('ko');
 const dateFormat = new Intl.DateTimeFormat('ko', { dateStyle: 'medium', timeStyle: 'short' });
 const channelChangedMessage = '채널 연결이 바뀌었습니다. 대기열 상태를 다시 확인하세요.';
+const actionTimeoutMessage = '요청 시간이 초과되었습니다. 다시 시도하세요.';
 const byId = (id) => document.getElementById(id);
 const rows = new Map();
 const pendingJobs = new Map();
@@ -63,6 +64,12 @@ let refreshing = false;
 let jobRead;
 let resuming = false;
 let dialogJob = null;
+
+class UnknownQueueOutcome extends Error {
+  constructor(cause) {
+    super('요청 결과를 확인할 수 없습니다. 대기열 상태를 확인하세요.', { cause });
+  }
+}
 
 function showText(target, message) {
   if (target.textContent !== (message ?? '')) target.textContent = message ?? '';
@@ -299,7 +306,7 @@ function stateMessage(job) {
   return `${job.fileName} · ${statusLabels[job.status] ?? job.status}`;
 }
 
-async function refreshAfterConflict() {
+async function refreshAfterMutation() {
   jobsRevision += 1;
   const revision = channelRevision;
   let timeout;
@@ -317,6 +324,27 @@ async function refreshAfterConflict() {
   }
 }
 
+async function reconcileMutation(error, revision, id) {
+  if (revision !== channelRevision) return error;
+  const conflict = error.status === 409;
+  if (!conflict && !mutationOutcomeUnknown(error)) return error;
+
+  const outcome = conflict ? error : new UnknownQueueOutcome(error);
+  if (!conflict) announce(outcome.message, true);
+  const refreshed = await refreshAfterMutation();
+  if (refreshed && revision === channelRevision && id) {
+    const current = refreshed.jobs.find((item) => item.id === id);
+    const message = conflict ? '작업 상태가 바뀌었습니다.' : outcome.message;
+    announce(current ? `${message} ${stateMessage(current)}` : message, true);
+  }
+  return outcome;
+}
+
+function isJob(job) {
+  return typeof job?.id === 'string' && typeof job.status === 'string' && typeof job.fileName === 'string'
+    && Array.isArray(job.actions) && job.metadata && typeof job.metadata === 'object';
+}
+
 export function runJobAction(id, action, payload = {}) {
   return performJobAction(id, action, () => payload);
 }
@@ -332,28 +360,29 @@ async function performJobAction(id, action, makePayload) {
   pendingJobs.set(id, attempt);
   announce('');
   renderQueue();
+  const { signal, clear } = requestDeadline(actionTimeoutMessage);
+  let posted = false;
   try {
-    const payload = await makePayload();
+    const payload = await makePayload(signal);
     if (revision !== channelRevision || !jobWithId(id)?.actions.includes(action)) throw new Error(channelChangedMessage);
-    const result = await api.request('POST', `/api/jobs/${encodeURIComponent(id)}/${definition.path}`, payload);
+    signal.throwIfAborted();
+    posted = true;
+    const result = await api.request('POST', `/api/jobs/${encodeURIComponent(id)}/${definition.path}`, payload, { signal });
     if (revision === channelRevision) {
+      if (!isJob(result) || result.id !== id) throw new ApiError(200);
       jobsRevision += 1;
-      latestQueue.jobs = latestQueue.jobs.map((item) => item.id === id ? result : item);
-      announce(stateMessage(result));
-      renderQueue();
+      if (jobWithId(id) === job) {
+        latestQueue.jobs = latestQueue.jobs.map((item) => item.id === id ? result : item);
+        announce(stateMessage(result));
+        renderQueue();
+      }
       refreshInBackground();
     }
     return result;
   } catch (error) {
-    if (error.status === 409 && revision === channelRevision) {
-      const refreshed = await refreshAfterConflict();
-      if (refreshed && revision === channelRevision) {
-        const current = refreshed.jobs.find((item) => item.id === id);
-        announce(current ? `작업 상태가 바뀌었습니다. ${stateMessage(current)}` : '작업 상태가 바뀌었습니다.', true);
-      }
-    }
-    throw error;
+    throw posted ? await reconcileMutation(error, revision, id) : error;
   } finally {
+    clear();
     if (pendingJobs.get(id) === attempt) {
       pendingJobs.delete(id);
       renderQueue();
@@ -366,7 +395,8 @@ async function runDirectAction(id, action) {
   try {
     await runJobAction(id, action);
   } catch (error) {
-    if (revision === channelRevision && error.status !== 409 && error.name !== 'TimeoutError') {
+    if (revision === channelRevision && error.status !== 409 && error.name !== 'TimeoutError'
+        && !(error instanceof UnknownQueueOutcome)) {
       announce(actionError(error), true);
     }
   }
@@ -379,12 +409,17 @@ export async function resumeQueue() {
   const revision = channelRevision;
   const resumeJobsRevision = jobsRevision;
   const queueAtResume = latestQueue;
+  const resume = byId('queue-resume');
+  const restoreFocus = document.activeElement === resume;
   resuming = true;
   announce('');
   renderQueue();
+  const { signal, clear } = requestDeadline(actionTimeoutMessage);
   try {
-    const queue = await api.request('POST', '/api/jobs/resume', {});
-    if (revision === channelRevision && queue.channelId === channelId) {
+    const queue = await api.request('POST', '/api/jobs/resume', {}, { signal });
+    if (revision === channelRevision) {
+      if (queue.channelId !== channelId || !Object.hasOwn(queue, 'blockReason')
+          || !Array.isArray(queue.jobs) || !queue.jobs.every(isJob)) throw new ApiError(200);
       const snapshotIsCurrent = resumeJobsRevision === jobsRevision && queueAtResume === latestQueue;
       jobsRevision += 1;
       if (snapshotIsCurrent) setQueue(queue);
@@ -393,14 +428,15 @@ export async function resumeQueue() {
     }
     return queue;
   } catch (error) {
-    if (error.status === 409 && revision === channelRevision) {
-      await refreshAfterConflict();
-    }
-    throw error;
+    throw await reconcileMutation(error, revision);
   } finally {
+    clear();
     if (revision === channelRevision) {
       resuming = false;
       renderQueue();
+      if (restoreFocus && queueVisible() && document.activeElement === document.body) {
+        (resume.hidden ? byId('queue') : resume).focus();
+      }
     }
   }
 }
@@ -476,6 +512,7 @@ function updateDialogControls() {
 async function submitDialogAction(makePayload) {
   const current = dialogJob;
   if (!current || current.busy) return;
+  const focused = document.activeElement;
   current.busy = true;
   showText(byId('job-dialog-error'), '');
   updateDialogControls();
@@ -484,12 +521,18 @@ async function submitDialogAction(makePayload) {
     if (dialogJob === current) closeJobDialog();
   } catch (error) {
     if (dialogJob !== current) return;
+    if (error.code === 'THUMBNAIL_NOT_FOUND' && current.thumbnailDraft) {
+      invalidateThumbnailStage(current.thumbnailDraft);
+      showText(byId('job-dialog-error'), '임시 썸네일이 만료되었습니다. 새 이미지로 다시 시도하세요.');
+      return;
+    }
     if (error.status === 409 && !jobWithId(current.id)?.actions.includes(current.action)) closeJobDialog();
     else showText(byId('job-dialog-error'), actionError(error));
   } finally {
     if (dialogJob === current) {
       current.busy = false;
       updateDialogControls();
+      if (document.activeElement === document.body) focused?.focus();
     }
   }
 }
@@ -575,7 +618,9 @@ export function initQueue(application, controls) {
     try {
       await resumeQueue();
     } catch (error) {
-      if (revision === channelRevision && error.name !== 'TimeoutError') announce(actionError(error), true);
+      if (revision === channelRevision && error.name !== 'TimeoutError' && !(error instanceof UnknownQueueOutcome)) {
+        announce(actionError(error), true);
+      }
     }
   });
   byId('close-job-dialog').addEventListener('click', closeJobDialog);
@@ -608,6 +653,6 @@ export function initQueue(application, controls) {
   byId('retry-existing-thumbnail').addEventListener('click', () => { void submitDialogAction(() => ({})); });
   byId('retry-new-thumbnail').addEventListener('click', () => {
     const { thumbnailDraft } = dialogJob;
-    void submitDialogAction(async () => ({ thumbnailId: await stageThumbnail(thumbnailDraft, channelId) }));
+    void submitDialogAction(async (signal) => ({ thumbnailId: await stageThumbnail(thumbnailDraft, channelId, { signal }) }));
   });
 }

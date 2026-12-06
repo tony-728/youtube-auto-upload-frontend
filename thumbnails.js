@@ -86,7 +86,8 @@ export async function chooseThumbnail(draft, file) {
   }
 }
 
-export async function stageThumbnail(draft, channelId) {
+export async function stageThumbnail(draft, channelId, { signal } = {}) {
+  signal?.throwIfAborted();
   const issue = thumbnailIssue(draft);
   if (issue) throw new Error(issue.message);
   const { thumbnail } = draft;
@@ -94,14 +95,15 @@ export async function stageThumbnail(draft, channelId) {
   if (thumbnail.stagedChannelId === channelId && thumbnail.thumbnailId) return thumbnail.thumbnailId;
 
   const pending = pendingStages.get(draft);
-  if (pending?.channelId === channelId) return pending.result;
+  if (pending?.channelId === channelId && pending.signal === signal) return pending.result;
   invalidateThumbnailStage(draft);
 
   const data = new FormData();
   data.append('file', thumbnail.file);
-  const stage = { channelId, result: null };
+  const stage = { channelId, signal, result: null };
   pendingStages.set(draft, stage);
-  stage.result = api.request('POST', '/api/thumbnails', data).then(({ thumbnailId }) => {
+  stage.result = api.request('POST', '/api/thumbnails', data, { signal }).then(({ thumbnailId }) => {
+    signal?.throwIfAborted();
     if (pendingStages.get(draft) !== stage || thumbnailIssue(draft)) {
       throw new Error('썸네일 등록 중 준비 상태가 바뀌었습니다. 다시 시도하세요.');
     }

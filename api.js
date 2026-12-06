@@ -9,6 +9,17 @@ export class ApiError extends Error {
   }
 }
 
+export function requestDeadline(message, duration = 10_000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(new DOMException(message, 'TimeoutError')), duration);
+  return { signal: controller.signal, clear: () => clearTimeout(timeout) };
+}
+
+export function mutationOutcomeUnknown(error) {
+  return !(error instanceof ApiError) || error.code === 'INVALID_RESPONSE'
+    || (error.status >= 500 && error.code !== 'QUOTA_EXCEEDED');
+}
+
 async function request(method, path, body, { signal } = {}) {
   if (typeof path !== 'string' || !path.startsWith('/') || new URL(path, location.origin).origin !== location.origin) {
     throw new TypeError('API 요청에는 동일 출처 경로를 사용해야 합니다.');
@@ -34,9 +45,11 @@ async function request(method, path, body, { signal } = {}) {
   try {
     result = await response.json();
   } catch (error) {
+    signal?.throwIfAborted();
     if (error instanceof SyntaxError) throw new ApiError(response.status);
     throw error;
   }
+  signal?.throwIfAborted();
   if (result === null || typeof result !== 'object' || Array.isArray(result)) {
     throw new ApiError(response.status);
   }

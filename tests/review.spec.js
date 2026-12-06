@@ -17,7 +17,7 @@ async function openApp({ page, context, baseURL }, settings = {}) {
     const request = route.request();
     switch (`${request.method()} ${new URL(request.url()).pathname}`) {
       case 'GET /api/channel':
-        return route.fulfill({ json: settings.channel ?? channel });
+        return settings.readChannel?.(route) ?? route.fulfill({ json: settings.channel ?? channel });
       case 'POST /api/files/scan':
         return route.fulfill({ json: { folder, files } });
       case 'GET /api/categories':
@@ -84,11 +84,24 @@ test('drags and moves by keyboard preserving focus and order', async ({ page, co
 });
 
 test('shows required review fields and public warning', async ({ page, context, baseURL }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
   let submissions = 0;
   let stages = 0;
   const changedQueue = Promise.withResolvers();
+  let stall;
+  let stalledRoute;
+  let release;
+  const waitForRelease = (route) => {
+    stalledRoute = route;
+    return release.promise.then(() => route.abort('failed').catch(() => {}));
+  };
   const settings = {
+    readChannel(route) {
+      if (stall === 'channel') return waitForRelease(route);
+    },
     queue(route) {
+      if (stall === 'admission') return waitForRelease(route);
       if (settings.channel?.channelId !== 'UC_CHANGED') return;
       return changedQueue.promise.then(() => route.fulfill({ json: {
         channelId: 'UC_CHANGED', concurrency: 2, blockReason: 'QUOTA_EXCEEDED', jobs: [],
@@ -96,6 +109,7 @@ test('shows required review fields and public warning', async ({ page, context, 
     },
     stage(route) {
       stages += 1;
+      if (stall === 'thumbnail') return waitForRelease(route);
       settings.channel = { ...channel, channelId: 'UC_CHANGED', channelName: '다른 채널' };
       return route.fulfill({ status: 201, json: { thumbnailId: id(stages) } });
     },
@@ -115,12 +129,31 @@ test('shows required review fields and public warning', async ({ page, context, 
   await expect(dialog.getByText('공개로 설정한 영상이 포함되어 있습니다.')).toBeVisible();
   await expect(dialog.getByText(/병렬 전송.*완료 순서/)).toBeVisible();
   await expect(start(dialog)).toBeEnabled();
+  for (const boundary of ['channel', 'admission', 'thumbnail']) {
+    stall = boundary;
+    stalledRoute = null;
+    release = Promise.withResolvers();
+    await start(dialog).click();
+    await expect.poll(() => Boolean(stalledRoute)).toBe(true);
+    await expect(dialog.getByRole('button', { name: '닫기' })).toBeDisabled();
+    const aborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+      predicate: (request) => request.url() === stalledRoute.request().url() });
+    await page.clock.runFor(30_000);
+    await aborted;
+    await expect(dialog.getByText(/시간이 초과/)).toBeVisible({ timeout: 2_000 });
+    await expect(dialog.getByRole('button', { name: '닫기' })).toBeEnabled();
+    await expect(start(dialog)).toBeEnabled();
+    expect(submissions).toBe(0);
+    expect(stages).toBe(Number(boundary === 'thumbnail'));
+    stall = null;
+    release.resolve();
+  }
   settings.blockReason = 'QUOTA_EXCEEDED';
   await start(dialog).click();
   await expect(dialog.getByText(/할당량/)).toBeVisible();
   await expect(start(dialog)).toBeDisabled();
   expect(submissions).toBe(0);
-  expect(stages).toBe(0);
+  expect(stages).toBe(1);
   await dialog.getByRole('button', { name: '닫기' }).click();
   settings.blockReason = null;
   await page.getByRole('button', { name: /b\.mov/ }).click();
@@ -132,7 +165,7 @@ test('shows required review fields and public warning', async ({ page, context, 
   await expect(start(dialog)).toBeDisabled();
   changedQueue.resolve();
   await expect(dialog.getByText(/할당량/)).toBeVisible();
-  expect(stages).toBe(1);
+  expect(stages).toBe(2);
   expect(submissions).toBe(0);
   await dialog.getByRole('button', { name: '닫기' }).click();
   settings.channel = { status: 'DISCONNECTED', channelId: null, channelName: null };
@@ -143,6 +176,8 @@ test('shows required review fields and public warning', async ({ page, context, 
 });
 
 test('replays lost response with same body', async ({ page, context, baseURL }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
   const bodies = [];
   let stages = 0;
   const lost = Promise.withResolvers();
@@ -152,7 +187,7 @@ test('replays lost response with same body', async ({ page, context, baseURL }) 
       bodies.push(route.request().postData());
       if (bodies.length === 1) {
         await lost.promise;
-        return route.abort('connectionreset');
+        return route.fulfill({ json: result(['CREATED', 'CREATED', 'CREATED']) }).catch(() => {});
       }
       return route.fulfill({ json: result(['CREATED', 'CREATED', 'CREATED']) });
     },
@@ -176,9 +211,15 @@ test('replays lost response with same body', async ({ page, context, baseURL }) 
   await expect(dialog).toBeVisible();
   settings.channel = { ...channel, status: 'REAUTH_REQUIRED' };
   await page.evaluate(async () => (await import('/app.js')).app.refreshChannel());
-  lost.resolve();
-  await expect(dialog.getByRole('status').filter({ hasText: /같은 요청/ })).toBeVisible();
+  const aborted = page.waitForEvent('requestfailed', { timeout: 3_000,
+    predicate: (request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/jobs' });
+  await page.clock.runFor(30_000);
+  await aborted;
+  await expect(dialog.getByRole('status').filter({ hasText: /같은 요청/ })).toBeVisible({ timeout: 2_000 });
+  await expect(dialog.getByRole('button', { name: '닫기' })).toBeEnabled();
   expect(bodies).toHaveLength(1);
+  lost.resolve();
+  expect(await page.evaluate(() => window.jobsChanged)).toBe(0);
   settings.channel = channel;
   await page.evaluate(async () => (await import('/app.js')).app.refreshChannel());
   const replay = () => dialog.getByRole('button', { name: '같은 요청 다시 보내기' });
