@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>유튜브 일괄 업로더 · 프로토타입 v1.5</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f4ef;color:#202b24;font:15px/1.5 "Malgun Gothic",system-ui,sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:default}[hidden]{display:none!important}:focus-visible{outline:3px solid #539574;outline-offset:2px}
+header{background:#24382d;color:white}.bar,main{max-width:1160px;margin:auto;padding:14px 26px}.bar{display:flex;align-items:center;justify-content:space-between}.brand{font-weight:750;display:flex;align-items:center;gap:9px}.mark{background:#ed947f;color:#37251f;border-radius:9px;padding:4px 9px}.channel{display:grid;gap:2px;justify-items:end;color:#dce8dd;font-size:12px}.account{display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end}.channel strong{color:white}.connection{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 13px;background:#edf3eb;border:1px solid #d7e3d6;border-radius:9px;margin-bottom:13px;font-size:13px}.connection b{color:#294936}.sign-in{background:#fff;border:1px solid #dce8dd;border-radius:7px;padding:7px 10px;color:#293d31;font-weight:750;font-size:13px}.scope-list{margin:8px 0 0;padding-left:21px}.account-id{font:11px/1.4 Consolas,monospace;color:inherit}
+main{padding-top:25px}.top{display:flex;justify-content:space-between;align-items:center;gap:15px}h1,h2,p{margin:0}h1{font-size:clamp(26px,4vw,39px);letter-spacing:-.06em}h2{font-size:18px;letter-spacing:-.04em}.muted,small{color:#56675c;font-size:13px}.tag{border:1px solid #c8d6c9;border-radius:20px;padding:4px 9px;font-size:12px;white-space:nowrap;color:#365644}.tabs{border-bottom:1px solid #cbd6ca;margin:13px 0 16px;display:flex;gap:16px}.tabs button{background:none;border:0;border-bottom:3px solid transparent;color:#516458;padding:8px 3px;font-weight:700}.tabs button[aria-pressed=true]{border-color:#315943;color:#234331}
+.grid{display:grid;grid-template-columns:minmax(245px,.72fr) minmax(0,1.4fr);gap:14px;align-items:start}.card,dialog{background:white;border:1px solid #dde4dc;border-radius:14px;overflow:hidden}.line,.foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid #e1e7df}.foot{border-bottom:0;border-top:1px solid #e1e7df;background:#f9fbf8}.pad{padding:13px 16px}.path{display:block;font-size:12px;margin-top:4px;overflow-wrap:anywhere}.list{padding:6px}.row{display:flex;align-items:center;gap:8px;padding:7px;border-radius:8px}.row.active{background:#eaf1e9}.file{flex:1;min-width:0;background:none;border:0;text-align:left;color:inherit;padding:4px;overflow-wrap:anywhere}.file small{display:block}.pill{font-size:11px;background:#e6f1e8;color:#28583b;border-radius:20px;padding:3px 7px;white-space:nowrap}.warn{background:#fff0e3;color:#8b4118}.btn{background:white;border:1px solid #cbd9c9;border-radius:7px;color:#294936;padding:6px 10px;font-weight:700;font-size:13px}.primary{background:#2b4c39;color:white;border-color:#2b4c39}.link{color:#2b4c39;border:0;background:none;padding:0;font-size:12px;text-decoration:underline}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}.wide{grid-column:1/-1}label.field{display:grid;gap:4px;font-size:13px;font-weight:650;min-width:0}.field input,.field select,.field textarea{width:100%;min-width:0;border:1px solid #cbd7ca;border-radius:7px;background:white;color:#202b24;padding:7px 8px}.field textarea{min-height:62px;resize:vertical}.count{text-align:right;font-weight:400;font-size:11px}.error{color:#8a3527;font-size:13px}.status{min-height:24px;margin-top:7px;color:#315943;font-size:13px}.scroll{overflow:auto}table{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px;border-bottom:1px solid #e3e9e2;font-size:13px}th{background:#edf3eb}progress{width:80px;accent-color:#38674d}dialog{padding:0;width:min(565px,94vw);max-height:90vh;overflow:auto}dialog::backdrop{background:#13291ec0}.reviewrow{padding:6px 0;border-bottom:1px solid #e3e9e2}.notice{background:#fff4e8;color:#76421d;padding:7px 9px;border-radius:6px;margin:7px 0}.queue-top{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}input[type=checkbox]{accent-color:#315943} @media(max-width:730px){.grid{grid-template-columns:1fr}.bar,main{padding-left:12px;padding-right:12px}.queue-top{align-items:flex-start;flex-direction:column}}
+.thumbnail{display:grid;grid-template-columns:minmax(110px,144px) minmax(0,1fr);align-items:center;gap:12px;padding:11px;border:1px solid #dbe4d9;border-radius:9px;background:#f9fbf8}.thumb-frame{display:grid;place-items:center;aspect-ratio:16/9;background:#e6eee4;border-radius:7px;color:#56675c;font-size:11px;overflow:hidden}.thumb-frame img{width:100%;height:100%;min-height:0;object-fit:contain;background:#e6eee4}.thumb-controls{display:grid;gap:5px;min-width:0}.thumb-controls input{width:100%;font-size:12px}.thumb-name{overflow-wrap:anywhere}.thumb-controls .link{justify-self:start}.queue-thumb{display:block}
+@media(max-width:425px){.thumbnail{grid-template-columns:1fr}.thumb-frame{max-width:180px}}
+.review-order{display:grid;gap:0;margin:8px 0 10px;padding:0;list-style:none}.reviewrow{display:grid;grid-template-columns:25px minmax(0,1fr) auto;align-items:center;gap:8px;padding:9px 0}.order-number{display:grid;place-items:center;width:24px;height:24px;background:#eaf1e9;border-radius:6px;color:#294936;font-weight:750;font-size:12px}.review-info{overflow-wrap:anywhere}.drag-handle{display:grid;place-items:center;width:34px;height:32px;border:1px solid #cbd9c9;border-radius:7px;color:#315943;background:#edf3eb;cursor:grab;user-select:none;font-size:19px;font-weight:750}.drag-handle:active{cursor:grabbing}.reviewrow[data-drop=before]{box-shadow:inset 0 3px #477451}.reviewrow[data-drop=after]{box-shadow:inset 0 -3px #477451}.queue-order{text-align:center;font-variant-numeric:tabular-nums}
+@media(max-width:420px){.reviewrow{grid-template-columns:24px minmax(0,1fr) 34px}}
+.folder-bar{display:flex;align-items:stretch;gap:7px;margin-top:5px}.folder-bar .path{min-width:0;flex:1;margin:0;padding:6px 8px;border:1px solid #cbd7ca;border-radius:7px;background:#fafbf9;color:#294936}.folder-help{display:block;margin-top:4px}.folder-status{display:block;margin-top:4px;color:#315943}.folder-status.error{color:#8a3527}
+</style>
+<header><div class="bar"><div class="brand"><span class="mark">▶</span> 유튜브 일괄 업로더</div><div class="account"><div class="channel" aria-live="polite"><strong id="channel-name">채널 연결 전</strong><span class="account-id" id="channel-id" hidden></span></div><button id="login" type="button" class="sign-in">Google 로그인 예제</button></div></div></header>
+<main>
+<div class="top"><div><h1>영상 업로드</h1><p class="muted">영상 선택 → 상세정보 입력 → 확인 → 대기열</p></div><span class="tag">예제 화면 · v1.5</span></div>
+<div class="connection" id="connection"><div><b>YouTube 채널을 먼저 연결하세요.</b> <span>Google 로그인에서 채널 조회와 영상 업로드 권한을 확인합니다.</span></div></div>
+<nav class="tabs" aria-label="화면 선택"><button id="prepare" aria-pressed="true">업로드 준비</button><button id="queue" aria-pressed="false">대기열</button></nav>
+<section id="edit-view" class="grid">
+<aside class="card"><div class="line"><h2>영상 파일</h2><button id="reload" class="link">예제 다시 불러오기</button></div>
+<div class="pad"><label class="muted" for="folder">영상 폴더</label><div class="folder-bar"><input id="folder" class="path" value="C:\Videos\Busan-trip" readonly aria-describedby="folder-help"><button id="choose-folder" type="button" class="btn">폴더 선택</button></div><input id="folder-files" type="file" webkitdirectory multiple hidden aria-label="영상 폴더 선택"><small id="folder-help" class="folder-help">폴더 바로 아래에 있는 영상만 표시합니다.</small><small id="folder-status" class="folder-status" role="status" hidden></small></div>
+<div class="line"><label><input id="all" type="checkbox"> 전체 선택</label><button id="bulk" class="btn">공통 설정 적용</button></div><div id="files" class="list"></div></aside>
+<section class="card"><div class="line"><div><h2>영상 상세정보</h2><p id="current" class="muted"></p></div><span id="readiness" class="pill"></span></div>
+<form id="editor" class="pad form">
+<label class="field wide">제목 <input name="title" required><span id="title-count" class="muted count"></span></label>
+<label class="field wide">설명 <textarea name="description" placeholder="영상 소개, 참고 링크 등을 입력하세요."></textarea><span id="desc-count" class="muted count"></span></label>
+<label class="field">공개 범위 <select name="privacy"><option>비공개</option><option>일부 공개</option><option>공개</option></select></label>
+<label class="field">아동용 여부 <select name="kids" required><option value="">선택하세요</option><option>아동용 아님</option><option>아동용</option></select></label>
+<label class="field">카테고리 <select name="category"><option value="">선택 안 함</option><option>여행 및 이벤트</option><option>인물 및 블로그</option><option>교육</option><option>엔터테인먼트</option></select></label>
+<label class="field">영상 언어 <select name="language"><option value="">선택 안 함</option><option>한국어</option><option>영어</option><option>일본어</option></select></label>
+<label class="field">태그 <input name="tags" placeholder="예: 부산, 여행, 브이로그"></label>
+<label class="field">변경 또는 합성 콘텐츠 <select name="synthetic"><option value="">선택 안 함</option><option>예</option><option>아니요</option></select></label>
+<div class="thumbnail wide">
+<div class="thumb-frame"><img id="thumb-preview" alt="선택한 썸네일 미리보기" hidden><span id="thumb-placeholder">썸네일 없음</span></div>
+<div class="thumb-controls"><label for="thumb-file"><strong>썸네일</strong> <small>선택</small></label><input id="thumb-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" aria-describedby="thumb-help thumb-message"><small id="thumb-help">JPG 또는 PNG · 최대 50 MiB. 영화 카테고리는 2 MiB.</small><small class="thumb-name" id="thumb-name"></small><small class="error" id="thumb-message" role="status" hidden></small><button class="link" id="thumb-clear" type="button" hidden>썸네일 삭제</button></div>
+</div>
+<p class="error wide" id="error" hidden></p>
+</form>
+<div class="foot"><small id="selection"></small><button id="check" class="btn primary">업로드 전 확인</button></div></section>
+</section>
+<section id="queue-view" hidden>
+<div class="queue-top"><div><h2>업로드 대기열</h2><p class="muted">예제 전송은 동시에 두 개씩 진행합니다.</p></div><span id="totals" class="tag"></span></div>
+<div id="jobs" class="card scroll"></div></section>
+<p id="status" role="status" class="status"></p>
+</main>
+<dialog id="login-dialog" aria-labelledby="login-title">
+<div class="line"><h2 id="login-title">Google 계정으로 연결</h2><span class="tag">예제</span></div>
+<div class="pad"><p>업로드할 YouTube 채널의 소유자 계정으로 로그인합니다.</p><ul class="scope-list"><li>연결된 YouTube 채널 이름과 ID 조회</li><li>선택한 영상의 업로드 권한</li></ul><p class="muted">이 HTML에서는 예제 채널만 연결합니다. 실제 앱은 Google Cloud의 데스크톱 OAuth 클라이언트 설정을 사용합니다.</p></div>
+<div class="foot"><button class="btn" type="button" data-close="login-dialog">취소</button><button class="btn primary" id="connect-demo" type="button">예제 채널 연결</button></div>
+</dialog>
+<dialog id="disconnect-dialog" aria-labelledby="disconnect-title">
+<div class="line"><h2 id="disconnect-title">예제 채널 연결 해제</h2></div>
+<div class="pad"><p>연결을 해제하면 예제 대기열이 초기화됩니다. 입력한 상세정보는 이 화면에 남습니다.</p></div>
+<div class="foot"><button class="btn" type="button" data-close="disconnect-dialog">취소</button><button class="btn primary" id="disconnect-demo" type="button">연결 해제</button></div>
+</dialog>
+<dialog id="bulk-dialog"><div class="line"><h2>공통 설정 적용</h2></div><form id="bulk-form"><div class="pad form" id="bulk-body"></div><div class="foot"><button type="button" class="btn" data-close="bulk-dialog">닫기</button><button class="btn primary">선택 영상에 적용</button></div></form></dialog>
+<dialog id="review" aria-labelledby="review-title"><div class="line"><h2 id="review-title">업로드 전 확인</h2></div><div class="pad"><div id="review-body"></div><p class="muted" id="order-feedback" role="status"></p></div><div class="foot"><button class="btn" data-close="review">편집으로 돌아가기</button><button class="btn primary" id="start">예제 업로드 시작</button></div></dialog>
+<script>
+"use strict";
+const seed=[
+ ["01-gwangalli.mp4","1.24 GB"],
+ ["02-haeundae.mp4","840 MB"],
+ ["03-yeongdo.mp4","516 MB"]
+];
+const $=id=>document.getElementById(id);
+const safe=value=>String(value).replace(/[&<>"']/g,ch=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[ch]));
+const bytes=value=>new TextEncoder().encode(value).length;
+const editor=$("editor");
+const controls=Array.from(editor.elements).filter(el=>el.name);
+const selected=new Set();
+let drafts=[],jobs=[],active=0,timer=null,reviewed=[];
+let channel=null;
+let dragIndex=null;
+const exampleChannel={name:"여행 기록실", id:"UC-demo-travel-archive"};
+const thumbnailChanges=new WeakMap();
+function renderThumbnail(){
+ const draft=drafts[active];
+ const thumbnail=draft.thumbnail;
+ const preview=$("thumb-preview");
+ if(thumbnail)preview.src=thumbnail.url;
+ else preview.removeAttribute("src");
+ preview.hidden=!thumbnail;
+ $("thumb-placeholder").hidden=Boolean(thumbnail);
+ $("thumb-clear").hidden=!thumbnail;
+ $("thumb-name").textContent=thumbnail?thumbnail.name:"";
+ $("thumb-message").textContent=draft.thumbnailMessage||"";
+ $("thumb-message").hidden=!draft.thumbnailMessage;
+}
+function forgetThumbnail(draft){
+ thumbnailChanges.delete(draft);
+ if(draft.thumbnail)URL.revokeObjectURL(draft.thumbnail.url);
+ delete draft.thumbnail;
+ delete draft.thumbnailMessage;
+}
+async function selectThumbnail(file,draft){
+ if(!file)return;
+ const change={};
+ thumbnailChanges.set(draft,change);
+ const isCurrent=()=>drafts.includes(draft)&&thumbnailChanges.get(draft)===change;
+ const show=()=>{if(drafts[active]===draft)renderThumbnail();};
+ if(!["image/jpeg","image/png"].includes(file.type)||file.size<4||file.size>50*1024*1024){
+  draft.thumbnailMessage="4바이트 이상, 50 MiB 이하의 JPG 또는 PNG 파일을 선택하세요.";
+  show();
+  return;
+ }
+ const url=URL.createObjectURL(file);
+ try{
+  const image=new Image();
+  image.src=url;
+  await image.decode();
+ }catch{
+  URL.revokeObjectURL(url);
+  if(isCurrent()){draft.thumbnailMessage="이미지를 읽을 수 없습니다. 다른 파일을 선택하세요.";show();}
+  return;
+ }
+ if(!isCurrent()){URL.revokeObjectURL(url);return;}
+ if(draft.thumbnail)URL.revokeObjectURL(draft.thumbnail.url);
+ draft.thumbnail={name:file.name,url};
+ delete draft.thumbnailMessage;
+ show();
+}
+$("thumb-file").onchange=event=>{
+ const file=event.target.files[0];
+ event.target.value="";
+ return selectThumbnail(file,drafts[active]);
+};
+$("thumb-clear").onclick=()=>{forgetThumbnail(drafts[active]);renderThumbnail();};
+function renderConnection(){
+ $("channel-name").textContent=channel?channel.name+" · 연결됨":"채널 연결 전";
+ $("channel-id").textContent=channel?channel.id:"";
+ $("channel-id").hidden=!channel;
+ $("connection").hidden=Boolean(channel);
+ $("login").textContent=channel?"연결 해제":"Google 로그인 예제";
+}
+$("login").onclick=()=>(channel?$("disconnect-dialog"):$("login-dialog")).showModal();
+$("connect-demo").onclick=()=>{
+ channel=exampleChannel;
+ renderConnection();
+ $("login-dialog").close();
+ $("status").textContent="예제 채널 "+channel.name+"을 연결했습니다.";
+};
+$("disconnect-demo").onclick=()=>{
+ clearInterval(timer);timer=null;jobs=[];reviewed=[];channel=null;
+ renderQueue();renderConnection();
+ $("disconnect-dialog").close();
+ $("status").textContent="예제 채널의 연결을 해제했습니다.";
+};
+function issue(draft){
+ if(!draft.title.trim())return "제목을 입력하세요.";
+ if([...draft.title].length>100)return "제목은 100자 이하로 입력하세요.";
+ if(bytes(draft.description)>5000)return "설명은 5,000바이트 이하로 입력하세요.";
+ if(/[<>]/.test(draft.title+draft.description))return "제목과 설명에는 < 및 >를 사용할 수 없습니다.";
+ return draft.kids?"":"아동용 여부를 선택하세요.";
+}
+function renderFiles(){
+ $("files").innerHTML=drafts.map((file,i)=>'<div class="row '+(i===active?"active":"")+'"><input aria-label="'+safe(file.name)+' 선택" data-select="'+i+'" type="checkbox" '+(selected.has(i)?"checked":"")+'><button class="file" data-edit="'+i+'"><strong>'+safe(file.name)+'</strong><small>'+file.size+'</small></button><span class="pill '+(issue(file)?"warn":"")+'">'+(issue(file)?"입력 필요":"준비됨")+'</span></div>').join("");
+ $("all").checked=selected.size===drafts.length;
+ $("all").indeterminate=selected.size>0&&selected.size<drafts.length;
+ $("bulk").disabled=$("check").disabled=!selected.size;
+ $("selection").textContent=selected.size+"개 선택 · "+Array.from(selected).filter(i=>!issue(drafts[i])).length+"개 준비됨";
+}
+function update(){
+ const d=drafts[active],problem=issue(d);
+ $("error").textContent=problem;
+ $("error").hidden=!problem;
+ $("readiness").textContent=problem?"입력 필요":"준비됨";
+ $("readiness").className="pill "+(problem?"warn":"");
+ $("title-count").textContent=[...d.title].length+" / 100자";
+ $("desc-count").textContent=bytes(d.description)+" / 5,000바이트";
+ renderFiles();
+}
+function openFile(i){
+ active=i;
+ const d=drafts[i];
+ $("current").textContent=d.name+" · "+d.size;
+ controls.forEach(control=>control.value=d[control.name]);
+ renderThumbnail();
+ update();
+}
+function tab(which){
+ const editing=which==="prepare";
+ $("edit-view").hidden=!editing;
+ $("queue-view").hidden=editing;
+ $("prepare").setAttribute("aria-pressed",String(editing));
+ $("queue").setAttribute("aria-pressed",String(!editing));
+}
+function createDraft(name,size,key){
+ return {name,size,key,title:name.replace(/\.[^.]+$/,""),description:"",privacy:"공개",kids:"아동용 아님",category:"",language:"한국어",tags:"",synthetic:""};
+}
+function showFolderStatus(message,error=false){
+ const status=$("folder-status");
+ status.textContent=message;
+ status.classList.toggle("error",error);
+ status.hidden=!message;
+}
+function formatSize(bytes){
+ if(bytes>=1024**3)return (bytes/1024**3).toFixed(2)+" GiB";
+ if(bytes>=1024**2)return (bytes/1024**2).toFixed(1)+" MiB";
+ if(bytes>=1024)return (bytes/1024).toFixed(1)+" KiB";
+ return bytes+" B";
+}
+function loadFolder(files){
+ const entries=Array.from(files);
+ if(!entries.length)return false;
+ const supported=entries.filter(file=>file.webkitRelativePath.split("/").length===2&&/\.(mp4|mov|mkv|webm|avi)$/i.test(file.name));
+ if(!supported.length){
+  showFolderStatus("선택한 폴더에 지원하는 영상 파일이 없습니다.",true);
+  return false;
+ }
+ const earlier=new Map(drafts.map((draft,index)=>[draft.key,{draft,selected:selected.has(index)}]));
+ const previouslyActive=drafts[active];
+ const sorted=supported.sort((a,b)=>a.name.localeCompare(b.name,"ko",{numeric:true}));
+ selected.clear();
+ const next=sorted.map((file,index)=>{
+  const key=JSON.stringify([file.webkitRelativePath,file.size,file.lastModified]);
+  const saved=earlier.get(key);
+  if(!saved||saved.selected)selected.add(index);
+  return saved?.draft||createDraft(file.name,formatSize(file.size),key);
+ });
+ const kept=new Set(next);
+ drafts.filter(draft=>!kept.has(draft)).forEach(forgetThumbnail);
+ reviewed=reviewed.filter(draft=>kept.has(draft));
+ drafts=next;
+ $("folder").value=sorted[0].webkitRelativePath.split("/")[0];
+ showFolderStatus(drafts.length+"개 영상 파일을 불러왔습니다.");
+ openFile(Math.max(0,drafts.indexOf(previouslyActive)));
+ return true;
+}
+$("choose-folder").onclick=()=>$("folder-files").click();
+$("folder-files").onchange=event=>{
+ loadFolder(event.target.files);
+ event.target.value="";
+};
+function reset(){
+ clearInterval(timer);timer=null;jobs=[];reviewed=[];selected.clear();
+ drafts.forEach(forgetThumbnail);
+ drafts=seed.map(([name,size],index)=>{
+  selected.add(index);
+  return createDraft(name,size,"demo:"+name);
+ });
+ $("folder").value="C:\\Videos\\Busan-trip";
+ showFolderStatus("");
+ openFile(0);renderQueue();renderConnection();tab("prepare");$("status").textContent="";
+}
+$("prepare").onclick=()=>tab("prepare");
+$("queue").onclick=()=>tab("queue");
+$("reload").onclick=reset;
+$("files").onclick=event=>{
+ const button=event.target.closest("[data-edit]");
+ if(button){openFile(Number(button.dataset.edit));$("files").querySelector('[data-edit="'+active+'"]').focus();}
+};
+$("files").onchange=event=>{
+ const i=event.target.dataset.select;
+ if(i===undefined)return;
+ if(event.target.checked)selected.add(Number(i));
+ else selected.delete(Number(i));
+ renderFiles();$("files").querySelector('[data-select="'+i+'"]').focus();
+};
+$("all").onchange=event=>{
+ selected.clear();
+ if(event.target.checked)drafts.forEach((_,i)=>selected.add(i));
+ renderFiles();
+};
+editor.oninput=event=>{
+ drafts[active][event.target.name]=event.target.value;
+ update();
+};
+editor.onsubmit=event=>event.preventDefault();
+for(const button of document.querySelectorAll("[data-close]")){
+ button.onclick=()=>$(button.dataset.close).close();
+}
+const bulkLabels={privacy:"공개 범위",kids:"아동용 여부",category:"카테고리",language:"영상 언어",description:"설명",tags:"태그"};
+$("bulk").onclick=()=>{
+ $("bulk-body").replaceChildren();
+ const note=document.createElement("p");
+ note.className="wide muted";
+ note.textContent="선택한 "+selected.size+"개 영상에 체크한 항목만 덮어씁니다.";
+ $("bulk-body").append(note);
+ for(const [key,label] of Object.entries(bulkLabels)){
+  const group=document.createElement("div"), flag=document.createElement("label"), check=document.createElement("input");
+  check.type="checkbox";check.name="apply-"+key;
+  flag.append(check," "+label+" 적용");group.append(flag);
+  const field=document.createElement("label"),control=editor.elements.namedItem(key).cloneNode(true);
+  field.className="field";control.removeAttribute("required");
+  control.setAttribute("aria-label","공통 "+label);control.value=drafts[active][key];
+  field.append(control);group.append(field);$("bulk-body").append(group);
+ }
+ $("bulk-dialog").showModal();
+};
+$("bulk-form").onsubmit=event=>{
+ event.preventDefault();
+ const data=new FormData(event.target);
+ const keys=Object.keys(bulkLabels).filter(key=>data.has("apply-"+key));
+ if(!keys.length){
+  $("bulk-body").querySelector("p").textContent="적용할 항목을 하나 이상 체크하세요.";
+  return;
+ }
+ selected.forEach(i=>keys.forEach(key=>drafts[i][key]=data.get(key)));
+ openFile(active);$("bulk-dialog").close();$("status").textContent=selected.size+"개 영상에 공통 설정을 적용했습니다.";
+};
+function renderReview(){
+ const problem=d=>issue(d)||(jobs.some(j=>j.key===d.key&&j.state!=="취소됨")?"이미 대기열에 있는 영상입니다.":"");
+ const blocked=reviewed.some(d=>problem(d));
+ $("review-body").innerHTML=channel
+  ? '<p class="muted">대상 채널 · '+safe(channel.name)+' <small class="account-id">'+safe(channel.id)+'</small></p>'
+  : '<p class="notice">업로드를 시작하려면 상단에서 Google 로그인 예제를 실행하세요.</p>';
+ const orderRows=reviewed.map((draft,index)=>{
+  const title=safe(draft.title||draft.name);
+  const info='<strong>'+title+'</strong> · '+draft.privacy+' · '+safe(draft.kids||"아동용 여부 미선택")
+   +'<br><small>썸네일 · '+(draft.thumbnail?safe(draft.thumbnail.name):"지정 안 함")+'</small>';
+  const warning=problem(draft);
+  const handle='<span class="drag-handle" role="group" draggable="true" tabindex="0" data-drag-index="'+index+'" aria-label="'+title+' 순서 변경" aria-describedby="order-help" title="끌어서 이동 · 방향키도 사용 가능">⋮⋮</span>';
+  return '<li class="reviewrow" data-order-index="'+index+'"><span class="order-number">'+(index+1)+'</span><div class="review-info">'+info
+   +(warning?'<br><span class="error">'+safe(warning)+'</span>':"")+'</div>'+handle+'</li>';
+ }).join("");
+ $("review-body").innerHTML+= (reviewed.some(d=>d.privacy==="공개")?'<p class="notice">공개로 설정한 영상이 포함되어 있습니다.</p>':"")
+  +'<p><strong>업로드 순서</strong></p><p class="muted" id="order-help">오른쪽 손잡이를 끌어 순서를 바꾸세요. 손잡이에 초점을 두고 ↑↓ 키로도 이동할 수 있습니다. 위에서부터 전송 슬롯을 배정하며, 병렬 전송에서는 완료 순서가 달라질 수 있습니다.</p>'
+  +'<ol class="review-order" role="list" aria-label="업로드 순서">'+orderRows+'</ol>'
+  +'<p class="muted">이 예제는 YouTube에 접속하거나 영상을 전송하지 않습니다.</p>';
+ $("start").disabled=!channel||blocked||!reviewed.length;
+}
+function moveReviewedItem(from,to){
+ const valid=index=>Number.isInteger(index)&&index>=0&&index<reviewed.length;
+ if(!valid(from)||!valid(to)||from===to)return false;
+ const [item]=reviewed.splice(from,1);
+ reviewed.splice(to,0,item);
+ renderReview();
+ $("order-feedback").textContent=(item.title||item.name)+" 영상을 "+(to+1)+"번으로 이동했습니다.";
+ $("review-body").querySelector('[data-drag-index="'+to+'"]')?.focus();
+ return true;
+}
+const reviewBody=$("review-body");
+function clearDropMarkers(){
+ reviewBody.querySelectorAll("[data-drop]").forEach(row=>row.removeAttribute("data-drop"));
+}
+function dropSide(row,y){
+ const box=row.getBoundingClientRect();
+ return y<box.top+box.height/2?"before":"after";
+}
+function dropPosition(from,index,side){
+ const insertion=index+(side==="after"?1:0);
+ return insertion-(from<insertion?1:0);
+}
+reviewBody.ondragstart=event=>{
+ const handle=event.target.closest("[data-drag-index]");
+ if(!handle)return;
+ dragIndex=Number(handle.dataset.dragIndex);
+ event.dataTransfer.effectAllowed="move";
+ event.dataTransfer.setData("text/plain","upload-order");
+};
+reviewBody.ondragover=event=>{
+ const row=event.target.closest("[data-order-index]");
+ if(dragIndex===null||!row)return;
+ event.preventDefault();
+ event.dataTransfer.dropEffect="move";
+ clearDropMarkers();
+ row.dataset.drop=dropSide(row,event.clientY);
+};
+reviewBody.ondrop=event=>{
+ const row=event.target.closest("[data-order-index]");
+ if(dragIndex===null||!row)return;
+ event.preventDefault();
+ const from=dragIndex;
+ const to=dropPosition(from,Number(row.dataset.orderIndex),dropSide(row,event.clientY));
+ dragIndex=null;
+ clearDropMarkers();
+ moveReviewedItem(from,to);
+};
+reviewBody.ondragend=()=>{
+ dragIndex=null;
+ clearDropMarkers();
+};
+reviewBody.onkeydown=event=>{
+ const handle=event.target.closest("[data-drag-index]");
+ if(!handle||!["ArrowUp","ArrowDown"].includes(event.key))return;
+ event.preventDefault();
+ const from=Number(handle.dataset.dragIndex);
+ moveReviewedItem(from,from+(event.key==="ArrowUp"?-1:1));
+};
+$("check").onclick=()=>{
+ const picked=drafts.filter((_,index)=>selected.has(index));
+ const remembered=reviewed.filter(draft=>picked.includes(draft));
+ reviewed=[...remembered,...picked.filter(draft=>!remembered.includes(draft))];
+ $("order-feedback").textContent="";
+ renderReview();
+ $("review").showModal();
+};
+function renderQueue(){
+ $("queue").textContent="대기열"+(jobs.length?" ("+jobs.length+")":"");
+ const count=state=>jobs.filter(job=>job.state===state).length;
+ $("totals").textContent="전송 중 "+count("전송 중")+" · 완료 "+count("업로드 완료");
+ const rows=jobs.map((job,i)=>{
+  const action=job.state==="대기"?"취소":job.state==="전송 실패"?"재시도":"";
+  return '<tr><td class="queue-order">'+(i+1)+'</td><td><strong>'+safe(job.title)+'</strong><br><small>'+safe(job.name)+'</small>'+(job.thumbnailName?'<small class="queue-thumb">썸네일 · '+safe(job.thumbnailName)+(job.state==="업로드 완료"?' · 적용 예제':'')+'</small>':'')+'</td><td>'+job.privacy+'</td><td><span class="pill '+(job.state==="전송 실패"?"warn":"")+'">'+job.state+'</span></td><td><progress aria-label="'+safe(job.title)+' 진행률" value="'+job.progress+'" max="100"></progress> '+job.progress+'%</td><td>'+(action?'<button class="btn" data-job="'+i+'">'+action+'</button>':"—")+'</td></tr>';
+ }).join("");
+ $("jobs").innerHTML=jobs.length?'<table><thead><tr><th scope="col">순서</th><th>영상</th><th>공개 범위</th><th>상태</th><th>진행률</th><th>작업</th></tr></thead><tbody>'+rows+'</tbody></table>':'<p class="pad muted">대기열이 비어 있습니다.</p>';
+}
+function simulate(){
+ const available=2-jobs.filter(job=>job.state==="전송 중").length;
+ jobs.filter(job=>job.state==="대기").slice(0,available).forEach(job=>job.state="전송 중");
+ renderQueue();
+ if(timer)return;
+ timer=setInterval(()=>{
+  jobs.filter(job=>job.state==="전송 중").forEach(job=>{
+   job.progress=Math.min(100,job.progress+7);
+   if(job.fail&&job.progress>=49){job.fail=false;job.state="전송 실패";}
+   else if(job.progress===100)job.state="업로드 완료";
+  });
+  const available=2-jobs.filter(job=>job.state==="전송 중").length;
+  jobs.filter(job=>job.state==="대기").slice(0,available).forEach(job=>job.state="전송 중");
+  renderQueue();
+  if(!jobs.some(job=>job.state==="전송 중")){clearInterval(timer);timer=null;}
+ },550);
+}
+$("start").onclick=()=>{
+ if(!channel||$("start").disabled)return;
+ jobs.push(...reviewed.map(d=>({name:d.name,key:d.key,title:d.title,privacy:d.privacy,thumbnailName:d.thumbnail?.name,progress:0,state:"대기",fail:d.name.startsWith("02-")})));
+ $("review").close();tab("queue");$("status").textContent="예제 영상 "+reviewed.length+"개를 대기열에 추가했습니다.";simulate();
+};
+$("jobs").onclick=event=>{
+ const button=event.target.closest("[data-job]");
+ if(!button)return;
+ const job=jobs[Number(button.dataset.job)];
+ if(job.state==="대기")job.state="취소됨";
+ else if(job.state==="전송 실패")job.state="대기";
+ else return;
+ simulate();
+};
+reset();
+</script>
+</html>
+
+

@@ -14,8 +14,10 @@ docker load -i auto-youtube-frontend-linux-amd64.tar.gz
 GitHub에서 두 저장소를 같은 위치에 체크아웃했다면 이미지 파일 대신 직접 빌드할 수 있습니다. 아래 명령은 두 저장소의 상위 폴더에서 실행합니다.
 
 ```sh
-docker build -t auto-youtube-backend:local auto-youtube-backend
-docker build -t auto-youtube-frontend:local auto-youtube-frontend
+git clone https://github.com/tony-728/youtube-auto-upload-backend.git backend
+git clone https://github.com/tony-728/youtube-auto-upload-frontend.git frontend
+docker build -t auto-youtube-backend:local backend
+docker build -t auto-youtube-frontend:local frontend
 ```
 
 ## 처음 실행하기
