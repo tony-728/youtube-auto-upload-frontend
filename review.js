@@ -207,7 +207,9 @@ function setFeedback(message, error = false) {
 function renderRows(focusKey) {
   const list = byId('review-order');
   let nextFocus;
-  byId('review-public').hidden = !reviewed.some(({ metadata }) => metadata.privacy === 'public');
+  const publicCount = reviewed.filter(({ metadata }) => metadata.privacy === 'public').length;
+  byId('review-count').textContent = `선택 ${reviewed.length}개 중 공개 ${publicCount}개`;
+  byId('review-public').hidden = publicCount === 0;
   list.replaceChildren();
   for (const [index, draft] of reviewed.entries()) {
     const { file, key, metadata, thumbnail } = draft;
@@ -261,7 +263,20 @@ function renderRows(focusKey) {
     handle.disabled = submitting;
     handle.setAttribute('aria-label', `${name} 순서 변경`);
     handle.setAttribute('aria-describedby', 'review-order-help');
-    item.append(number, details, handle);
+    const controls = document.createElement('div');
+    controls.className = 'review-controls';
+    controls.append(handle);
+    for (const [label, target] of [['위로', index - 1], ['아래로', index + 1]]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'btn';
+      button.textContent = label;
+      button.setAttribute('aria-label', `${name} ${label}`);
+      button.disabled = submitting || target < 0 || target >= reviewed.length;
+      button.addEventListener('click', () => move(index, target));
+      controls.append(button);
+    }
+    item.append(number, details, controls);
     list.append(item);
     if (focusKey === key) nextFocus = handle;
   }
@@ -282,7 +297,7 @@ function updateControls() {
   const start = byId('start-review');
   const retrying = connected && canReplay(reviewed, channel.channelId);
   start.textContent = retrying ? '같은 요청 다시 보내기' : '업로드 시작';
-  start.disabled = submitting || !connected || Boolean(readiness) || !reviewed.length
+  start.disabled = submitting || !app.state.folderReady || !connected || Boolean(readiness) || !reviewed.length
     || (!retrying && reviewed.some(issueFor));
   byId('close-review').disabled = submitting;
 }
@@ -312,7 +327,7 @@ async function checkAvailability() {
 function openReview() {
   const dialog = byId('review-dialog');
   const selected = app.state.drafts.filter(({ key }) => app.state.selectedKeys.has(key));
-  if (dialog.open || !selected.length) return;
+  if (dialog.open || !app.state.folderReady || !selected.length) return;
   order = syncReviewOrder(order, selected.map(({ key }) => key));
   const byKey = new Map(selected.map((draft) => [draft.key, draft]));
   reviewed = order.map((key) => byKey.get(key));
@@ -325,6 +340,9 @@ function openReview() {
   setFeedback(pendingSubmission ? uncertainResult : '');
   renderRows();
   dialog.showModal();
+  dialog.scrollTop = 0;
+  dialog.querySelector('.dialog-content').scrollTop = 0;
+  dialog.querySelector('.review-scroll').scrollTop = 0;
   void checkAvailability();
 }
 
@@ -390,7 +408,7 @@ function dropSide(row, clientY) {
 }
 
 export function updateReview() {
-  byId('check').disabled = app.state.selectedKeys.size === 0;
+  byId('check').disabled = !app.state.folderReady || app.state.selectedKeys.size === 0;
   if (!byId('review-dialog').open || submitting) return;
   const index = Number(document.activeElement.closest('li[data-index]')?.dataset.index);
   renderRows(reviewed[index]?.key);

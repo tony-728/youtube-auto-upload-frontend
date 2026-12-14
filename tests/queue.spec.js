@@ -158,6 +158,104 @@ test('polls no faster than every two seconds and recovers', async ({ page, conte
   await expect(view.getByText('등록된 업로드가 없습니다.')).toBeVisible();
 });
 
+test('fits the narrow queue', async ({ page, context, baseURL }) => {
+  const failed = job({ status: 'FAILED', fileName: '여행_촬영_'.repeat(10) + '.mp4',
+    failureCode: 'METADATA_REJECTED', actions: ['EDIT_METADATA'] });
+  const view = await openApp({ page, context, baseURL }, { queue: queue([failed]) });
+  const edit = view.getByRole('button', { name: '상세정보 수정' });
+  for (const width of [320, 375]) {
+    await page.setViewportSize({ width, height: 812 });
+    await expect(edit).toBeVisible();
+    const [scrollWidth, clientWidth] = await page.locator('#jobs').evaluate((el) => [el.scrollWidth, el.clientWidth]);
+    expect(scrollWidth).toBeLessThanOrEqual(clientWidth);
+    await expect(edit).toBeInViewport();
+    await expect(view.getByRole('progressbar')).toBeInViewport();
+  }
+});
+
+test('restores the queue on refresh and follows browser history', async ({ page, context, baseURL }) => {
+  const view = await openApp({ page, context, baseURL }, { queue: queue([job()]) });
+  await expect(view).toBeVisible();
+  await page.reload();
+  await expect(view).toBeVisible();
+  await expect(page.locator('#queue-rows tr')).toHaveCount(1);
+  await view.getByRole('button', { name: '취소' }).click();
+  await page.goBack();
+  await expect(page.locator('#edit-view')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await page.goForward();
+  await expect(view).toBeVisible();
+});
+
+const confirmCancel = (page) => page.getByRole('button', { name: '업로드 취소', exact: true }).click();
+
+test('checks cancellation eligibility between polls', async ({ page, context, baseURL }) => {
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now() + 1_000));
+  const calls = [];
+  const settings = {
+    queue: queue([job()]),
+    change(route, path) {
+      calls.push(path);
+      return route.fulfill({ status: 409, json: error('STATE_CONFLICT', '전송 중') });
+    },
+  };
+  const view = await openApp({ page, context, baseURL }, settings);
+  await view.getByRole('button', { name: '취소' }).click();
+  settings.queue = queue([job({ status: 'UPLOADING', actions: [] })]);
+  await confirmCancel(page);
+  await expect(view.getByText('업로드 중', { exact: true })).toBeVisible();
+  expect(calls).toHaveLength(0);
+});
+
+test('confirms cancellation and drops obsolete requests', async ({ page, context, baseURL }) => {
+  const calls = [];
+  const settings = {
+    queue: queue([job()]),
+    change(route, path) {
+      calls.push(path);
+      const canceled = job({ status: 'CANCELED', actions: [] });
+      settings.queue = queue([canceled]);
+      return route.fulfill({ json: canceled });
+    },
+  };
+  const view = await openApp({ page, context, baseURL }, settings);
+  const cancel = view.getByRole('button', { name: '취소' });
+  const dialog = page.getByRole('dialog');
+  await cancel.press('Enter');
+  await expect(dialog).toContainText('4번');
+  await expect(dialog).toContainText('전송.mp4');
+  await expect(dialog.getByRole('button', { name: '닫기' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(cancel).toBeFocused();
+  expect(calls).toHaveLength(0);
+  await cancel.click();
+  settings.queue = queue([job({ status: 'UPLOADING', actions: [] })]);
+  await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+  await expect(dialog).toBeHidden();
+  await expect(view.getByText('업로드 중')).toBeVisible();
+  expect(calls).toHaveLength(0);
+  settings.queue = queue([job({ id: otherId })]);
+  await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+  await cancel.click();
+  await confirmCancel(page);
+  await expect(view.getByText('취소됨')).toBeVisible();
+  expect(calls).toEqual([`/api/jobs/${otherId}/cancel`]);
+});
+
+test('keeps unchanged rows while progress updates', async ({ page, context, baseURL }) => {
+  const settings = { queue: queue([job()]) };
+  const view = await openApp({ page, context, baseURL }, settings);
+  const cancel = view.getByRole('button', { name: '취소' });
+  await cancel.focus();
+  const original = await cancel.elementHandle();
+  settings.queue = queue([job(), job({ id: otherId, queueOrder: 5, status: 'UPLOADING', actions: [] })]);
+  await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
+  await expect(view.getByText('업로드 중')).toBeVisible();
+  expect(await original.evaluate((node) => node.isConnected)).toBe(true);
+  await expect(cancel).toBeFocused();
+});
+
 test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   await page.clock.install();
   await page.clock.pauseAt(new Date(Date.now() + 1_000));
@@ -211,6 +309,7 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   await expect(cancel).toBeFocused();
   const channelReads = settings.channelReads;
   await cancel.press('Enter');
+  await confirmCancel(page);
   await expect(cancel).toHaveAttribute('aria-disabled', 'true');
   await expect(view.getByRole('row', { name: /다른\.mov/ }).getByRole('button', { name: '취소' })).toBeEnabled();
   await cancel.press('Enter');
@@ -224,6 +323,7 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
 
   const otherCancel = view.getByRole('row', { name: /다른\.mov/ }).getByRole('button', { name: '취소' });
   await otherCancel.click();
+  await confirmCancel(page);
   await expect.poll(() => stalledConflictRead).toBe(true);
   await expect(otherCancel).toBeDisabled();
   await page.clock.runFor(10_000);
@@ -234,6 +334,7 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   await page.clock.runFor(2_000);
   await expect(view.getByText(/대기열.*갱신할 수 없습니다/)).toHaveCount(0);
   await otherCancel.click();
+  await confirmCancel(page);
   await expect.poll(() => supersededReads.length).toBe(1);
   for (const index of [0, 1, 2]) {
     await page.clock.runFor(6_000);
@@ -261,6 +362,7 @@ test('refreshes after cancel conflict', async ({ page, context, baseURL }) => {
   await page.evaluate(() => document.dispatchEvent(new Event('jobs-changed')));
   await otherCancel.focus();
   await otherCancel.press('Enter');
+  await confirmCancel(page);
   await expect.poll(() => calls.length).toBe(4);
   await expect(otherCancel).toHaveAttribute('aria-disabled', 'true');
   await page.clock.runFor(9_999);
@@ -419,6 +521,7 @@ test('resumes a quota block explicitly', async ({ page, context, baseURL }) => {
   await resume.click();
   await expect(resume).toBeDisabled();
   await view.getByRole('button', { name: '취소', exact: true }).click();
+  await confirmCancel(page);
   await expect(view.getByText('취소됨', { exact: true })).toBeVisible();
   releaseResume.resolve();
   await expect(view.getByText('대기열을 재개했습니다.', { exact: true })).toBeVisible();

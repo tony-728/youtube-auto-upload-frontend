@@ -107,6 +107,7 @@ h1 + p { margin-top: 5px; }
   background: #fafbf9;
 }
 .list { border-top: 1px solid var(--border); }
+#loaded-batch { display: grid; justify-items: start; gap: 6px; margin-top: 6px; overflow-wrap: anywhere; }
 .file-tools { border-top: 1px solid var(--border); border-bottom: 0; }
 .file-tools label { font-size: 13px; }
 .file-row {
@@ -159,6 +160,8 @@ h1 + p { margin-top: 5px; }
 .field button { justify-self: start; }
 .wide { grid-column: 1 / -1; }
 #current { overflow-wrap: anywhere; }
+#editor-title { scroll-margin-top: 20px; }
+#back-to-files { display: none; }
 .thumbnail {
   display: grid;
   grid-template-columns: minmax(110px, 144px) minmax(0, 1fr);
@@ -198,7 +201,7 @@ h1 + p { margin-top: 5px; }
 .queue-table thead { background: #edf3eb; color: var(--green); white-space: nowrap; }
 .queue-table tbody tr { border-top: 1px solid var(--border); }
 .queue-table tbody th { color: var(--muted); font-weight: 500; }
-.queue-table td > p, .queue-table td > small { display: block; margin-top: 3px; }
+.queue-table td > p, .queue-table td > small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
 .queue-name { min-width: 150px; overflow-wrap: anywhere; }
 .queue-table td .error { margin-top: 4px; }
 .queue-job-status { display: inline-block; padding: 2px 6px; border-radius: 5px; background: #edf3eb; }
@@ -221,6 +224,21 @@ dialog .foot { justify-content: flex-end; }
 #folder-browser-list button { width: 100%; text-align: start; overflow-wrap: anywhere; }
 
 #review-dialog { width: min(640px, calc(100% - 24px)); }
+#review-dialog[open] { display: flex; flex-direction: column; }
+#review-dialog .dialog-content { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+#review-dialog .line, #review-dialog .foot { flex: none; }
+#review-count { font-size: 14px; color: var(--green); }
+.review-scroll { overflow-y: auto; min-height: 96px; padding: 4px; margin: -4px; }
+#review-order-help { margin-bottom: 8px; }
+.review-controls { display: flex; align-items: center; gap: 5px; }
+@media (max-width: 560px) {
+  .review-controls { grid-column: 2 / -1; }
+  .review-details { grid-column: 2 / -1; }
+}
+@media (max-height: 500px) {
+  #review-dialog .line, #review-dialog .pad, #review-dialog .foot { padding-block: 6px; }
+  #review-channel .account-id { display: inline; }
+}
 .review-notice {
   padding: 8px 10px;
   border-radius: 7px;
@@ -258,7 +276,30 @@ dialog .foot { justify-content: flex-end; }
 
 @media (max-width: 730px) {
   .bar, main { padding-inline: 12px; }
-  .grid { grid-template-columns: 1fr; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  #back-to-files { display: block; }
+  .file-row input, .file-tools input { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
+  .queue-table, .queue-table tbody { display: block; }
+  .queue-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .queue-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
+    padding: 14px;
+  }
+  .queue-table tbody tr:first-child { border-top: 0; }
+  .queue-table th, .queue-table td { padding: 0; min-width: 0; overflow-wrap: anywhere; }
+  .queue-table tbody th::after { content: '번'; }
+  .queue-table tbody td:nth-child(n+4) { grid-column: 1 / -1; }
+  .queue-table tbody td:last-child:has(.queue-actions:empty) { display: none; }
+  .queue-actions .btn { min-height: 40px; }
 }
 
 @media (max-width: 480px) {

@@ -19,7 +19,7 @@ async function openApp({ page, context, baseURL }, settings = {}) {
       case 'GET /api/channel':
         return settings.readChannel?.(route) ?? route.fulfill({ json: settings.channel ?? channel });
       case 'POST /api/files/scan':
-        return route.fulfill({ json: { folder, files } });
+        return route.fulfill({ json: { folder, files: settings.files ?? files } });
       case 'GET /api/categories':
         return route.fulfill({ json: { categories: [] } });
       case 'GET /api/jobs':
@@ -56,6 +56,52 @@ async function confirm(page) {
 const start = (dialog) => dialog.getByRole('button', { name: '업로드 시작', exact: true });
 const rows = (dialog) => dialog.getByRole('list', { name: '업로드 순서' }).getByRole('listitem');
 const handle = (dialog, name) => dialog.getByLabel(`${name} 순서 변경`, { exact: true });
+
+test('closes review when returning to the queue through history', async ({ page, context, baseURL }) => {
+  await openApp({ page, context, baseURL });
+  await page.locator('#queue').click();
+  await page.locator('#prepare').click();
+  const dialog = await confirm(page);
+  await page.goBack();
+  await expect(page.locator('#queue-view')).toBeVisible();
+  await expect(dialog).toBeHidden();
+});
+
+test('reopens the channel summary on short screens', async ({ page, context, baseURL }) => {
+  await page.setViewportSize({ width: 320, height: 320 });
+  await openApp({ page, context, baseURL });
+  const dialog = await confirm(page);
+  await dialog.locator('.dialog-content').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await page.keyboard.press('Escape');
+  await confirm(page);
+  await expect(page.locator('#review-channel')).toBeInViewport({ ratio: 1 });
+});
+
+test.describe('long batches', () => {
+  test.use({ hasTouch: true });
+  test('keeps review context visible', async ({ page, context, baseURL }) => {
+    const more = Array.from({ length: 9 }, (_, i) => ({ ...a, path: folder + '/clip' + i + '.mp4' }));
+    await openApp({ page, context, baseURL }, { files: [...files, ...more] });
+    await page.getByLabel('공개 범위').selectOption('private');
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 812 });
+      const dialog = await confirm(page);
+      await expect(page.locator('#review-public')).toBeInViewport();
+      await expect(page.locator('#review-title')).toBeFocused();
+      await expect(page.locator('#review-count')).toContainText('12개 중 공개 11개');
+      await expect(rows(dialog).first().getByRole('button', { name: /위로/ })).toBeDisabled();
+      const last = rows(dialog).last();
+      await expect(last.getByRole('button', { name: /아래로/ })).toBeDisabled();
+      const file = await last.locator('strong').innerText();
+      await last.getByRole('button', { name: /위로/ }).tap();
+      await expect(rows(dialog).nth(10)).toContainText(file);
+      await expect(page.locator('#review-channel')).toBeInViewport();
+      await expect(page.locator('#review-public')).toBeInViewport();
+      await expect(start(dialog)).toBeInViewport();
+      await page.keyboard.press('Escape');
+    }
+  });
+});
 
 test('drags and moves by keyboard preserving focus and order', async ({ page, context, baseURL }) => {
   let payload;

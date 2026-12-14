@@ -26,6 +26,36 @@ export function newDraft(file) {
   };
 }
 
+const storagePrefix = 'uploader:draft:v1:';
+
+export function readDraft(file) {
+  const draft = newDraft(file);
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(storagePrefix + draft.key));
+  } catch {
+    return { draft, selected: true };
+  }
+  const data = saved?.metadata;
+  if (typeof saved?.selected !== 'boolean' || !data || typeof data.title !== 'string'
+      || typeof data.description !== 'string' || !Array.isArray(data.tags)
+      || !data.tags.every((tag) => typeof tag === 'string')
+      || metadataIssue({ ...data, title: '검사', description: '' })) {
+    return { draft, selected: true };
+  }
+  for (const key of Object.keys(draft.metadata)) draft.metadata[key] = data[key];
+  return { draft, selected: saved.selected };
+}
+
+export function saveDraft({ key, metadata }, selected) {
+  try {
+    sessionStorage.setItem(storagePrefix + key, JSON.stringify({ metadata, selected }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function titleLength(title) {
   return [...title].length;
 }

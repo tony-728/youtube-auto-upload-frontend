@@ -35,7 +35,7 @@ const failureMessages = {
   THUMBNAIL_RETRY_EXHAUSTED: '썸네일 자동 재시도 횟수를 초과했습니다.',
 };
 const actions = new Map([
-  ['CANCEL', { label: '취소', path: 'cancel' }],
+  ['CANCEL', { label: '취소', path: 'cancel', panel: 'job-cancel', buttons: ['confirm-job-cancel'] }],
   ['RETRY', { label: '재시도', path: 'retry' }],
   ['EDIT_METADATA', { label: '상세정보 수정', path: 'retry', panel: 'job-metadata', buttons: ['save-job-metadata'] }],
   ['RESOLVE', { label: '업로드 결과 확인', path: 'resolve', panel: 'job-resolve', buttons: ['restart-job', 'attach-job-video'] }],
@@ -100,7 +100,7 @@ function focusJob(id, action) {
   (row?.focusTargets.get(action) ?? row?.status)?.focus({ preventScroll: true });
 }
 
-function renderRow(job) {
+function renderRow(job, signature) {
   const row = element('tr');
   row.dataset.jobId = job.id;
   const order = element('th', String(job.queueOrder));
@@ -175,7 +175,7 @@ function renderRow(job) {
   }
   cell.append(controls);
   row.append(order, name, element('td', privacyLabels[job.metadata.privacy]), details, progress, cell);
-  rows.set(job.id, { status, focusTargets });
+  rows.set(job.id, { row, status, focusTargets, signature });
   return row;
 }
 
@@ -184,9 +184,25 @@ function renderQueue() {
   const focusedId = focused?.closest('tr[data-job-id]')?.dataset.jobId;
   const activeAction = focused?.dataset.action;
   const jobs = latestQueue?.jobs ?? [];
-  rows.clear();
-  byId('queue-rows').replaceChildren(...[...jobs]
-    .sort((first, second) => first.queueOrder - second.queueOrder).map(renderRow));
+  const body = byId('queue-rows');
+  const ids = new Set(jobs.map((job) => job.id));
+  for (const [id, entry] of rows) {
+    if (ids.has(id)) continue;
+    entry.row.remove();
+    rows.delete(id);
+  }
+  let next = body.firstElementChild;
+  for (const job of [...jobs].sort((first, second) => first.queueOrder - second.queueOrder)) {
+    const signature = JSON.stringify([job, pendingJobs.has(job.id)]);
+    const entry = rows.get(job.id);
+    if (entry && entry.signature !== signature) {
+      if (next === entry.row) next = next.nextElementSibling;
+      entry.row.remove();
+    }
+    const row = entry?.signature === signature ? entry.row : renderRow(job, signature);
+    if (row !== next) body.insertBefore(row, next);
+    next = row.nextElementSibling;
+  }
   byId('queue-table').hidden = jobs.length === 0;
   showText(byId('queue-empty'), jobs.length ? '' : latestQueue
     ? '등록된 업로드가 없습니다.' : channelId === null
@@ -459,8 +475,8 @@ function fillMetadataForm(metadata) {
 function openJobDialog(job, action) {
   const { label, panel, buttons } = actions.get(action);
   dialogJob = { id: job.id, action, thumbnailDraft: null, busy: false, selecting: false };
-  byId('job-dialog-title').textContent = label;
-  byId('job-dialog-file').textContent = job.fileName;
+  byId('job-dialog-title').textContent = action === 'CANCEL' ? '업로드 취소 확인' : label;
+  byId('job-dialog-file').textContent = action === 'CANCEL' ? `${job.queueOrder}번 · ${job.fileName}` : job.fileName;
   for (const definition of actions.values()) {
     if (!definition.panel) continue;
     byId(definition.panel).hidden = definition.panel !== panel;
@@ -496,6 +512,7 @@ function updateDialogControls() {
   if (!dialogJob) return;
   const { busy, selecting, thumbnailDraft } = dialogJob;
   byId('close-job-dialog').disabled = busy;
+  byId('confirm-job-cancel').disabled = busy;
   byId('job-metadata').querySelectorAll('input, textarea, select').forEach((control) => { control.disabled = busy; });
   byId('save-job-metadata').disabled = busy;
   byId('job-studio-checked').disabled = busy;
@@ -507,6 +524,27 @@ function updateDialogControls() {
   byId('job-thumbnail-file').disabled = busy;
   byId('retry-existing-thumbnail').disabled = busy || selecting;
   byId('retry-new-thumbnail').disabled = busy || selecting || !thumbnailDraft?.thumbnail;
+}
+
+async function confirmJobCancel() {
+  const current = dialogJob;
+  if (current?.action !== 'CANCEL' || current.busy) return;
+  current.busy = true;
+  updateDialogControls();
+  try {
+    await refreshQueue();
+  } catch {
+    if (dialogJob === current) {
+      current.busy = false;
+      updateDialogControls();
+      showText(byId('job-dialog-error'), '작업 상태를 확인할 수 없습니다. 다시 시도하세요.');
+      byId('close-job-dialog').focus();
+    }
+    return;
+  }
+  if (dialogJob !== current) return;
+  closeJobDialog();
+  await runDirectAction(current.id, 'CANCEL');
 }
 
 async function submitDialogAction(makePayload) {
@@ -624,6 +662,7 @@ export function initQueue(application, controls) {
     }
   });
   byId('close-job-dialog').addEventListener('click', closeJobDialog);
+  byId('confirm-job-cancel').addEventListener('click', confirmJobCancel);
   byId('job-dialog').addEventListener('cancel', (event) => {
     event.preventDefault();
     if (!dialogJob?.busy) closeJobDialog();

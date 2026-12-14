@@ -48,6 +48,89 @@ const combo = (page, name) => page.getByRole('combobox', { name, exact: true });
 const folderBrowser = (page) => page.getByRole('dialog', { name: '영상 폴더 탐색' });
 const chooseFolder = (page) => page.getByRole('button', { name: '폴더 선택', exact: true });
 
+test('returns to the active file', async ({ page, context, baseURL }) => {
+  const files = Array.from({ length: 12 }, (_, i) => ({ ...a, path: folder + '/촬영영상' + i + '.mp4' }));
+  await openApp({ page, context, baseURL }, { scan: (route) => route.fulfill({ json: { folder, files } }) });
+  await scan(page);
+  const file = fileButton(page, '촬영영상1.mp4');
+  for (const viewport of [{ width: 375, height: 812 }, { width: 629, height: 401 }]) {
+    await page.setViewportSize(viewport);
+    await file.press('Enter');
+    await expect(page.locator('#editor-title')).toBeInViewport();
+    await expect(page.locator('#editor-title')).toBeFocused();
+    await expect(title(page)).toHaveValue('촬영영상1');
+    await page.getByRole('button', { name: '파일 목록으로' }).click();
+    await expect(file).toBeFocused();
+    await expect(file).toBeInViewport();
+  }
+});
+
+test('guards the loaded folder', async ({ page, context, baseURL }) => {
+  const handlers = {};
+  await openApp({ page, context, baseURL }, handlers);
+  await scan(page);
+  const check = page.locator('#check');
+  await expect(check).toBeEnabled();
+  const failure = Promise.withResolvers();
+  handlers.scan = async (route) => {
+    await failure.promise;
+    await route.fulfill({ status: 404, json: { code: 'MISSING', message: '폴더를 찾을 수 없습니다.' } });
+  };
+  await page.locator('#folder').fill('C:\\없는경로');
+  await expect(check).toBeDisabled();
+  await page.locator('#scan-folder').click();
+  await expect(page.locator('#scan-folder')).toBeDisabled();
+  await expect(check).toBeDisabled();
+  failure.resolve();
+  await expect(page.locator('#folder-status')).toContainText('찾을 수 없습니다');
+  await expect(page.locator('#loaded-folder')).toContainText(folder);
+  await expect(check).toBeDisabled();
+  await page.locator('#restore-folder').click();
+  await expect(page.locator('#folder')).toHaveValue(folder);
+  await expect(check).toBeEnabled();
+});
+
+test('restores matching drafts', async ({ page, context, baseURL }) => {
+  const handlers = {};
+  await openApp({ page, context, baseURL }, handlers);
+  await scan(page);
+  await title(page).fill('수정한 제목');
+  await combo(page, '공개 범위').selectOption('private');
+  await fileCheck(page, '여행 2.MP4').uncheck();
+  handlers.scan = (route) => route.fulfill({ json: { folder: '/other', files: [] } });
+  await scan(page, '/other');
+  await expect(title(page)).toBeHidden();
+  delete handlers.scan;
+  await scan(page);
+  await expect(title(page)).toHaveValue('수정한 제목');
+  await page.reload();
+  await scan(page);
+  await expect(title(page)).toHaveValue('수정한 제목');
+  await expect(combo(page, '공개 범위')).toHaveValue('private');
+  await expect(fileCheck(page, '여행 2.MP4')).not.toBeChecked();
+  handlers.scan = (route) => route.fulfill({ json: { folder, files: [{ ...a, size: 5000 }] } });
+  await scan(page);
+  await expect(title(page)).toHaveValue('여행 2');
+  await expect(combo(page, '공개 범위')).toHaveValue('public');
+});
+
+test('keeps edits in memory when tab storage is unavailable', async ({ page, context, baseURL }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', { get() { throw new Error('unavailable'); } });
+  });
+  const handlers = {};
+  await openApp({ page, context, baseURL }, handlers);
+  await scan(page);
+  await title(page).fill('메모리 제목');
+  await expect(page.locator('#draft-storage-error')).toBeVisible();
+  handlers.scan = (route) => route.fulfill({ json: { folder: '/other', files: [] } });
+  await scan(page, '/other');
+  await expect(title(page)).toBeHidden();
+  delete handlers.scan;
+  await scan(page);
+  await expect(title(page)).toHaveValue('메모리 제목');
+});
+
 test('scans path and keeps same-file draft', async ({ page, context, baseURL }) => {
   const requestBodies = [];
   const handlers = {

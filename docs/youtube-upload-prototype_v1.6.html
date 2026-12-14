@@ -1,0 +1,3002 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>유튜브 일괄 업로더 · 프로토타입 v1.6</title>
+  <style>
+:root {
+  color-scheme: light;
+  color: #202b24;
+  background: #f5f4ef;
+  font: 15px/1.55 "Malgun Gothic", system-ui, sans-serif;
+  --green: #2b4c39;
+  --muted: #526359;
+  --border: #d7e1d5;
+  --surface: #fff;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+body, h1, h2, p { margin: 0; }
+button, input, select, textarea { font: inherit; }
+button { cursor: pointer; }
+button:disabled { opacity: .55; cursor: default; }
+a { color: var(--green); text-underline-offset: .16em; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid #539574; outline-offset: 3px; }
+
+.app-header { background: #24382d; color: #fff; }
+.bar, main { max-width: 1160px; margin: auto; padding-inline: 26px; }
+.bar {
+  min-height: 64px;
+  padding-block: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+.brand, .account { display: flex; align-items: center; gap: 10px; }
+.brand { font-weight: 750; }
+.mark {
+  background: #ed947f;
+  color: #37251f;
+  border-radius: 8px;
+  padding: 3px 9px;
+}
+.account { min-width: 0; justify-content: flex-end; }
+.channel { min-width: 0; text-align: end; font-size: 13px; overflow-wrap: anywhere; }
+.account-id { display: block; font: 12px/1.5 Consolas, monospace; overflow-wrap: anywhere; }
+.channel .account-id { color: #dce8dd; }
+.account button { flex: none; }
+
+main { padding-block: 25px; }
+h1 { font-size: clamp(26px, 4vw, 39px); line-height: 1.25; letter-spacing: -.05em; }
+h2 { font-size: 18px; line-height: 1.35; letter-spacing: -.035em; }
+h1 + p { margin-top: 5px; }
+.muted, small { color: var(--muted); font-size: 13px; }
+.connection {
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid #d7e3d6;
+  border-radius: 9px;
+  background: #edf3eb;
+  color: var(--green);
+  font-size: 13px;
+}
+.status, .error { margin-top: 8px; font-size: 13px; overflow-wrap: anywhere; }
+.status { color: var(--green); }
+.error { color: #8a3527; }
+
+.tabs { display: flex; gap: 16px; margin: 14px 0 16px; border-bottom: 1px solid #cbd6ca; }
+.tabs button {
+  padding: 8px 3px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-weight: 700;
+}
+.tabs button[aria-pressed="true"] { border-bottom-color: #315943; color: #234331; }
+.grid { display: grid; grid-template-columns: minmax(290px, .9fr) minmax(0, 1.4fr); gap: 14px; align-items: start; }
+.card, dialog { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
+.card { min-width: 0; }
+.line, .foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.line { border-bottom: 1px solid var(--border); }
+.foot { border-top: 1px solid var(--border); border-radius: 0 0 13px 13px; background: #f9fbf8; }
+.pad { padding: 13px 16px; }
+.btn {
+  padding: 6px 10px;
+  border: 1px solid #cbd9c9;
+  border-radius: 7px;
+  background: #fff;
+  color: var(--green);
+  font-size: 13px;
+  font-weight: 700;
+}
+.btn.primary { background: var(--green); color: #fff; border-color: var(--green); }
+.btn.danger { background: #8a3527; color: #fff; border-color: #8a3527; }
+#folder-form label { font-size: 13px; font-weight: 700; }
+.folder-bar { display: flex; flex-wrap: wrap; gap: 6px; margin-block: 4px; }
+.folder-bar input {
+  flex: 1 1 105px;
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid #cbd7ca;
+  border-radius: 7px;
+  background: #fafbf9;
+}
+.list { border-top: 1px solid var(--border); }
+#loaded-batch { display: grid; justify-items: start; gap: 6px; margin-top: 6px; overflow-wrap: anywhere; }
+.file-tools { border-top: 1px solid var(--border); border-bottom: 0; }
+.file-tools label { font-size: 13px; }
+.file-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 16px;
+}
+.file-row + .file-row { border-top: 1px solid var(--border); }
+.file-row:last-child { border-radius: 0 0 13px 13px; }
+.file-row.active { background: #edf3eb; }
+.file-row input, .file-tools input, #bulk-body input[type="checkbox"] { accent-color: var(--green); }
+.file-button {
+  display: grid;
+  padding: 3px 4px;
+  min-width: 0;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.readiness {
+  padding: 3px 7px;
+  border-radius: 6px;
+  background: #edf3eb;
+  color: var(--green);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.readiness.incomplete { background: #fff1e4; color: #803f1c; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.field { display: grid; align-content: start; gap: 4px; min-width: 0; font-size: 13px; font-weight: 700; }
+.field input, .field select, .field textarea {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid #cbd7ca;
+  border-radius: 7px;
+  background: #fafbf9;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 400;
+}
+.field textarea { resize: vertical; }
+.field [aria-invalid="true"] { border-color: #a84a39; }
+.field small { font-weight: 400; }
+.field button { justify-self: start; }
+.wide { grid-column: 1 / -1; }
+#current { overflow-wrap: anywhere; }
+#editor-title { scroll-margin-top: 20px; }
+#back-to-files { display: none; }
+.thumbnail {
+  display: grid;
+  grid-template-columns: minmax(110px, 144px) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding: 11px;
+  border: 1px solid #dbe4d9;
+  border-radius: 9px;
+  background: #f9fbf8;
+}
+.thumb-frame {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 7px;
+  background: #e6eee4;
+  color: #56675c;
+  font-size: 12px;
+}
+.thumb-frame img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+#thumb-name, #thumb-message { margin: 0; overflow-wrap: anywhere; }
+#bulk-body textarea { min-height: 4em; }
+#bulk-body .field input[type="checkbox"] { width: auto; }
+.queue-top, .queue-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.queue-feedback { margin: 0 0 10px; }
+.queue-card { overflow-x: auto; }
+.queue-table { width: 100%; border-collapse: collapse; text-align: start; font-size: 13px; }
+.queue-table th, .queue-table td { padding: 10px 12px; vertical-align: top; text-align: start; }
+.queue-table thead { background: #edf3eb; color: var(--green); white-space: nowrap; }
+.queue-table tbody tr { border-top: 1px solid var(--border); }
+.queue-table tbody th { color: var(--muted); font-weight: 500; }
+.queue-table td > p, .queue-table td > small { display: block; margin-top: 3px; overflow-wrap: anywhere; }
+.queue-name { min-width: 150px; overflow-wrap: anywhere; }
+.queue-table td .error { margin-top: 4px; }
+.queue-job-status { display: inline-block; padding: 2px 6px; border-radius: 5px; background: #edf3eb; }
+.queue-job-status[data-status="FAILED"], .queue-job-status[data-status="NEEDS_REVIEW"],
+.queue-job-status[data-status="BLOCKED"] { background: #fff1e4; color: #803f1c; }
+.queue-progress { min-width: 132px; }
+.queue-progress progress { display: block; width: 100%; height: 8px; margin-top: 4px; accent-color: var(--green); }
+.queue-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.queue-actions .btn[aria-disabled="true"] { opacity: .55; cursor: default; }
+
+dialog { width: min(540px, calc(100% - 24px)); max-height: 90vh; padding: 0; color: inherit; }
+dialog::backdrop { background: #13291ebc; }
+dialog .foot { justify-content: flex-end; }
+.dialog-content { display: grid; gap: 8px; overflow-wrap: anywhere; }
+.dialog-content .status, .dialog-content .error { margin-top: 0; }
+.scope-list { margin: 0; padding-inline-start: 22px; }
+#folder-browser .dialog-content > button { justify-self: start; }
+#folder-browser-list { display: grid; gap: 4px; max-height: 40vh; margin: 0; padding: 0 4px; overflow-y: auto; list-style: none; }
+#folder-browser-list:empty { display: none; }
+#folder-browser-list button { width: 100%; text-align: start; overflow-wrap: anywhere; }
+
+#review-dialog { width: min(640px, calc(100% - 24px)); }
+#review-dialog[open] { display: flex; flex-direction: column; }
+#review-dialog .dialog-content { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+#review-dialog .line, #review-dialog .foot { flex: none; }
+#review-count { font-size: 14px; color: var(--green); }
+.review-scroll { overflow-y: auto; min-height: 96px; padding: 4px; margin: -4px; }
+#review-order-help { margin-bottom: 8px; }
+.review-controls { display: flex; align-items: center; gap: 5px; }
+@media (max-width: 560px) {
+  .review-controls { grid-column: 2 / -1; }
+  .review-details { grid-column: 2 / -1; }
+}
+@media (max-height: 500px) {
+  #review-dialog .line, #review-dialog .pad, #review-dialog .foot { padding-block: 6px; }
+  #review-channel .account-id { display: inline; }
+}
+.review-notice {
+  padding: 8px 10px;
+  border-radius: 7px;
+  background: #fff1e4;
+  color: #803f1c;
+  font-size: 13px;
+}
+.review-order { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.review-order li {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 9px;
+  padding: 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.review-order li[data-drop="before"] { box-shadow: 0 -3px #539574; }
+.review-order li[data-drop="after"] { box-shadow: 0 3px #539574; }
+.review-order li[data-invalid] { border-color: #a84a39; }
+.review-number {
+  display: grid;
+  min-height: 34px;
+  place-items: center;
+  border-radius: 6px;
+  background: #edf3eb;
+  color: var(--green);
+  font-weight: 700;
+}
+.review-details { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.review-details button { justify-self: start; }
+.review-handle { padding-inline: 9px; font-size: 16px; line-height: 20px; cursor: grab; }
+.review-handle:active { cursor: grabbing; }
+#review-order-status:empty { margin: 0; }
+
+@media (max-width: 730px) {
+  .bar, main { padding-inline: 12px; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+  #back-to-files { display: block; }
+  .file-row input, .file-tools input { width: 24px; height: 24px; margin: 0; vertical-align: middle; }
+  .queue-table, .queue-table tbody { display: block; }
+  .queue-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .queue-table tbody tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: baseline;
+    gap: 8px;
+    padding: 14px;
+  }
+  .queue-table tbody tr:first-child { border-top: 0; }
+  .queue-table th, .queue-table td { padding: 0; min-width: 0; overflow-wrap: anywhere; }
+  .queue-table tbody th::after { content: '번'; }
+  .queue-table tbody td:nth-child(n+4) { grid-column: 1 / -1; }
+  .queue-table tbody td:last-child:has(.queue-actions:empty) { display: none; }
+  .queue-actions .btn { min-height: 40px; }
+}
+
+@media (max-width: 480px) {
+  .bar { flex-wrap: wrap; }
+  .account { flex: 1 1 auto; }
+  .fields { grid-template-columns: 1fr; }
+  .thumbnail { grid-template-columns: 1fr; }
+  .thumb-frame { width: min(180px, 100%); }
+}
+
+</style>
+
+</head>
+<body>
+  <header class="app-header">
+    <div class="bar">
+      <div class="brand"><span class="mark" aria-hidden="true">▶</span>유튜브 일괄 업로더</div>
+      <div class="account">
+        <div class="channel" aria-live="polite">
+          <strong id="channel-name">채널 확인 중</strong>
+          <span class="account-id" id="channel-id" hidden></span>
+        </div>
+        <button class="btn" id="login" type="button" disabled>Google 로그인</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="queue-top"><h1>영상 업로드</h1><small id="demo-note">프로토타입 v1.6 · 예제 로그인과 모의 업로드</small></div>
+    <p class="muted" id="prepare-steps">영상 선택 → 상세정보 입력 → 확인 → 대기열</p>
+    <p class="connection" id="connection" role="status" hidden></p>
+    <p class="connection" id="oauth-result" role="status" hidden></p>
+    <p class="error" id="channel-error" role="status" hidden></p>
+
+    <nav class="tabs" aria-label="화면 선택">
+      <button id="prepare" type="button" aria-controls="edit-view" aria-pressed="true">업로드 준비</button>
+      <button id="queue" type="button" aria-controls="queue-view" aria-pressed="false">대기열</button>
+    </nav>
+
+    <section class="grid" id="edit-view">
+      <section class="card" aria-labelledby="files-title">
+        <div class="line"><h2 id="files-title">영상 파일</h2></div>
+        <form class="pad" id="folder-form">
+          <label for="folder">영상 폴더</label>
+          <div class="folder-bar">
+            <input id="folder" type="text" placeholder="C:\Videos" aria-describedby="folder-help" spellcheck="false" required>
+            <button class="btn" id="scan-folder" type="submit" disabled>조회</button>
+            <button class="btn" id="choose-folder" type="button" disabled>폴더 선택</button>
+            <button class="btn" id="load-samples" type="button">예제 폴더</button>
+          </div>
+          <small id="folder-help">폴더 선택으로 내 영상을 불러올 수 있습니다. 파일은 이 기기에서만 처리합니다.</small>
+          <p class="status" id="folder-status" role="status" hidden></p>
+          <div id="loaded-batch" hidden>
+            <small id="loaded-folder"></small>
+            <button class="btn" id="restore-folder" type="button" hidden>이전 목록으로 돌아가기</button>
+          </div>
+        </form>
+        <div class="line file-tools" id="file-tools" hidden>
+          <label><input id="all" type="checkbox"> 전체 선택</label>
+          <button class="btn" id="bulk" type="button" disabled>공통 설정 적용</button>
+        </div>
+        <div class="list" id="files"></div>
+      </section>
+
+      <section class="card" aria-labelledby="editor-title">
+        <div class="line">
+          <div><h2 id="editor-title" tabindex="-1">영상 상세정보</h2><p id="current" class="muted"></p></div>
+          <span id="readiness" class="readiness" hidden></span>
+          <button class="btn" id="back-to-files" type="button" hidden>파일 목록으로</button>
+        </div>
+        <p class="pad muted" id="editor-empty">영상 파일을 선택해 상세정보를 입력하세요.</p>
+        <form class="pad fields" id="editor" hidden novalidate>
+          <small class="wide" id="draft-storage">이 탭에서 같은 폴더를 다시 조회하면 입력 내용과 선택 상태가 복원됩니다. 새로고침 후 썸네일은 다시 선택하세요.</small>
+          <p class="wide error" id="draft-storage-error" role="status" hidden></p>
+          <div class="field wide">
+            <label for="draft-title">제목</label>
+            <input id="draft-title" name="title" aria-describedby="title-count" required>
+            <small id="title-count"></small>
+          </div>
+          <div class="field wide">
+            <label for="draft-description">설명</label>
+            <textarea id="draft-description" name="description" rows="4" aria-describedby="desc-count"></textarea>
+            <small id="desc-count"></small>
+          </div>
+          <label class="field">공개 범위
+            <select name="privacy" required>
+              <option value="public">공개</option>
+              <option value="unlisted">일부 공개</option>
+              <option value="private">비공개</option>
+            </select>
+          </label>
+          <label class="field">아동용 여부
+            <select name="madeForKids" required>
+              <option value="false">아동용 아님</option>
+              <option value="true">아동용</option>
+            </select>
+          </label>
+          <div class="field">
+            <label for="draft-category">카테고리</label>
+            <select id="draft-category" name="categoryId" aria-describedby="category-status">
+              <option value="">선택 안 함</option>
+            </select>
+            <small id="category-status" role="status" hidden></small>
+            <button class="btn" id="retry-categories" type="button" hidden>카테고리 다시 조회</button>
+          </div>
+          <label class="field">영상 언어
+            <select name="defaultAudioLanguage">
+              <option value="">선택 안 함</option>
+              <option value="ko">한국어</option>
+              <option value="en">영어</option>
+              <option value="ja">일본어</option>
+            </select>
+          </label>
+          <label class="field">태그
+            <input name="tags" placeholder="부산, 여행, 브이로그">
+          </label>
+          <label class="field">변경 또는 합성 콘텐츠
+            <select name="containsSyntheticMedia">
+              <option value="">선택 안 함</option>
+              <option value="true">예</option>
+              <option value="false">아니요</option>
+            </select>
+          </label>
+          <div class="thumbnail wide">
+            <div class="thumb-frame">
+              <img id="thumb-preview" alt="선택한 썸네일 미리보기" hidden>
+              <span id="thumb-placeholder">썸네일 없음</span>
+            </div>
+            <div class="field">
+              <label for="thumb-file">썸네일 선택</label>
+              <input id="thumb-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" aria-describedby="thumb-help thumb-message">
+              <small id="thumb-help">JPG 또는 PNG · 최대 50 MiB. 영화 카테고리는 2 MiB.</small>
+              <small id="thumb-name" hidden></small>
+              <small id="thumb-message" role="status" hidden></small>
+              <button class="btn" id="thumb-clear" type="button" hidden>썸네일 삭제</button>
+            </div>
+          </div>
+          <p class="error wide" id="draft-error" role="status" hidden></p>
+        </form>
+        <div class="foot">
+          <small id="selection">선택한 영상 0개</small>
+          <button class="btn primary" id="check" type="button" disabled>업로드 전 확인</button>
+        </div>
+      </section>
+    </section>
+
+    <section id="queue-view" aria-labelledby="queue-title" hidden>
+      <div class="queue-top">
+        <h2 id="queue-title">업로드 대기열</h2>
+        <span class="muted" id="queue-summary"></span>
+      </div>
+      <div class="review-notice queue-block" id="queue-block" hidden>
+        <p id="queue-block-message" role="status"></p>
+        <button class="btn" id="queue-login" type="button" hidden>Google 다시 로그인</button>
+        <button class="btn" id="queue-resume" type="button" hidden>대기열 재개</button>
+      </div>
+      <p class="error queue-feedback" id="queue-error" role="status" hidden></p>
+      <p class="status queue-feedback" id="queue-feedback" role="status" hidden></p>
+      <div class="card queue-card" id="jobs">
+        <p class="pad muted" id="queue-empty">대기열 상태를 확인하는 중입니다.</p>
+        <table class="queue-table" id="queue-table" aria-labelledby="queue-title" hidden>
+          <thead>
+            <tr>
+              <th scope="col">순서</th><th scope="col">영상</th><th scope="col">공개 범위</th>
+              <th scope="col">상태</th><th scope="col">진행률</th><th scope="col">작업</th>
+            </tr>
+          </thead>
+          <tbody id="queue-rows"></tbody>
+        </table>
+      </div>
+    </section>
+    <p class="status" id="status" role="status"></p>
+  </main>
+
+  <dialog id="folder-browser" aria-labelledby="folder-browser-title">
+    <div class="line"><h2 id="folder-browser-title">영상 폴더 탐색</h2></div>
+    <div class="pad dialog-content">
+      <p class="muted" id="folder-browser-path" tabindex="-1"></p>
+      <button class="btn" id="folder-browser-parent" type="button" disabled>상위 폴더</button>
+      <ul id="folder-browser-list" role="list" aria-label="하위 폴더"></ul>
+      <p class="status" id="folder-browser-status" role="status" hidden></p>
+      <button class="btn" id="folder-browser-retry" type="button" hidden>다시 시도</button>
+    </div>
+    <div class="foot">
+      <button class="btn" id="folder-browser-cancel" type="button" autofocus>취소</button>
+      <button class="btn primary" id="folder-browser-select" type="button" disabled>현재 폴더 선택</button>
+    </div>
+  </dialog>
+
+  <dialog id="bulk-dialog" aria-labelledby="bulk-title">
+    <div class="line"><h2 id="bulk-title">공통 설정 적용</h2></div>
+    <form id="bulk-form" novalidate>
+      <div class="pad fields">
+        <p class="wide muted" id="bulk-note"></p>
+        <div class="fields wide" id="bulk-body"></div>
+        <p class="wide error" id="bulk-error" role="status" hidden></p>
+      </div>
+      <div class="foot">
+        <button class="btn" id="close-bulk" type="button">취소</button>
+        <button class="btn primary" type="submit">적용</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="review-dialog" aria-labelledby="review-title">
+    <div class="line">
+      <h2 id="review-title" tabindex="-1" autofocus>업로드 전 확인</h2>
+      <strong id="review-count"></strong>
+    </div>
+    <div class="pad dialog-content">
+      <div id="review-channel" hidden>
+        <span class="muted">대상 채널</span>
+        <strong id="review-channel-name"></strong>
+        <span class="account-id" id="review-channel-id"></span>
+      </div>
+      <p class="status" id="review-readiness" role="status" hidden></p>
+      <p class="review-notice" id="review-public" hidden>공개로 설정한 영상이 포함되어 있습니다.</p>
+      <div class="review-scroll">
+        <p class="muted" id="review-order-help">위로·아래로 버튼이나 손잡이로 순서를 바꾸세요. 손잡이에서는 ↑·↓ 키도 사용할 수 있습니다. 위에서부터 전송을 시작하며, 병렬 전송에서는 완료 순서가 달라질 수 있습니다.</p>
+        <ol class="review-order" id="review-order" role="list" aria-label="업로드 순서"></ol>
+      </div>
+      <p class="status" id="review-order-status" role="status"></p>
+      <p class="status" id="review-feedback" role="status" hidden></p>
+    </div>
+    <div class="foot">
+      <button class="btn" id="close-review" type="button">닫기</button>
+      <button class="btn primary" id="start-review" type="button" disabled>업로드 시작</button>
+    </div>
+  </dialog>
+
+  <dialog id="job-dialog" aria-labelledby="job-dialog-title">
+    <div class="line"><h2 id="job-dialog-title"></h2></div>
+    <div class="pad dialog-content">
+      <p class="muted" id="job-dialog-file"></p>
+      <p id="job-cancel" hidden>이 영상의 업로드를 취소할까요? 다시 올리려면 대기열에 새로 등록해야 합니다.</p>
+      <form class="fields" id="job-metadata" novalidate hidden></form>
+      <div class="dialog-content" id="job-resolve" hidden>
+        <p>YouTube Studio에서 영상이 올라갔는지 확인하세요.</p>
+        <label><input id="job-studio-checked" type="checkbox"> YouTube Studio에서 업로드 결과를 확인했습니다.</label>
+        <label class="field">영상 ID <input id="job-video-id" autocomplete="off" spellcheck="false"></label>
+        <label><input id="job-restart-confirmed" type="checkbox"> 중복 영상이 생길 수 있습니다. 다시 업로드하는 데 동의합니다.</label>
+      </div>
+      <div class="thumbnail" id="job-thumbnail" hidden>
+        <div class="thumb-frame">
+          <img id="job-thumbnail-preview" alt="새 썸네일 미리보기" hidden>
+          <span id="job-thumbnail-placeholder">새 이미지 없음</span>
+        </div>
+        <label class="field">새 썸네일 파일
+          <input id="job-thumbnail-file" type="file" accept="image/jpeg,image/png,.jpg,.jpeg,.png" aria-describedby="job-thumbnail-help job-dialog-error">
+          <small id="job-thumbnail-help">JPG 또는 PNG · 최대 50 MiB. 영화 카테고리는 2 MiB.</small>
+        </label>
+      </div>
+      <p class="error" id="job-dialog-error" role="status" hidden></p>
+    </div>
+    <div class="foot">
+      <button class="btn" id="close-job-dialog" type="button" autofocus>닫기</button>
+      <button class="btn danger" id="confirm-job-cancel" type="button" hidden>업로드 취소</button>
+      <button class="btn primary" id="save-job-metadata" form="job-metadata" type="submit" hidden>수정 후 재시도</button>
+      <button class="btn" id="restart-job" type="button" hidden>다시 업로드</button>
+      <button class="btn primary" id="attach-job-video" type="button" hidden>기존 영상 연결</button>
+      <button class="btn" id="retry-existing-thumbnail" type="button" hidden>기존 이미지 재시도</button>
+      <button class="btn primary" id="retry-new-thumbnail" type="button" hidden>새 이미지로 재시도</button>
+    </div>
+  </dialog>
+
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <div class="line"><h2 id="login-title">예제 채널 연결</h2></div>
+    <div class="pad dialog-content">
+      <div id="account-channel" hidden>
+        <strong id="account-channel-name"></strong>
+        <span class="account-id" id="account-channel-id"></span>
+      </div>
+      <p id="account-description"></p>
+      <ul class="scope-list" id="account-scopes">
+        <li>YouTube 채널 이름과 ID 조회</li>
+        <li>선택한 영상 업로드</li>
+      </ul>
+      <p class="status" id="login-feedback" role="status" hidden></p>
+      <a id="login-fallback" target="_blank" rel="noopener noreferrer" hidden>새 탭에서 Google 로그인</a>
+    </div>
+    <div class="foot">
+      <button class="btn" id="close-login" type="button" autofocus>닫기</button>
+      <button class="btn" id="show-disconnect" type="button" hidden>연결 해제</button>
+      <button class="btn" id="cancel-login" type="button" hidden>로그인 요청 취소</button>
+      <button class="btn primary" id="start-login" type="button">예제 채널 연결</button>
+    </div>
+  </dialog>
+
+  <dialog id="disconnect-dialog" aria-labelledby="disconnect-title">
+    <div class="line"><h2 id="disconnect-title">채널 연결 해제</h2></div>
+    <div class="pad dialog-content">
+      <p>연결을 해제하면 예제 대기열이 초기화됩니다.</p>
+      <p class="error" id="disconnect-error" role="status" hidden></p>
+    </div>
+    <div class="foot">
+      <button class="btn" id="cancel-disconnect" type="button" autofocus>취소</button>
+      <button class="btn danger" id="confirm-disconnect" type="button">연결 해제</button>
+    </div>
+  </dialog>
+<script type="module">
+class ApiError extends Error {
+  constructor(status, { code, message, itemIndex, field } = {}) {
+    super(message ?? `서버 응답을 처리할 수 없습니다. (${status})`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.code = code ?? 'INVALID_RESPONSE';
+    this.itemIndex = itemIndex ?? null;
+    this.field = field ?? null;
+  }
+}
+
+function requestDeadline(message, duration = 10_000) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(new DOMException(message, 'TimeoutError')), duration);
+  return { signal: controller.signal, clear: () => clearTimeout(timeout) };
+}
+
+function mutationOutcomeUnknown(error) {
+  return !(error instanceof ApiError) || error.code === 'INVALID_RESPONSE'
+    || (error.status >= 500 && error.code !== 'QUOTA_EXCEEDED');
+}
+
+// 예제 화면 전용 데이터. 영상은 이름, 크기, 수정 시각만 읽는다.
+const demoFolder = 'C:\\Videos\\Busan-trip';
+const places = ['gwangalli', 'haeundae', 'yeongdo', 'songdo', 'dadaepo', 'gijang',
+  'gamcheon', 'millak', 'dongbaek', 'jagalchi', 'taejongdae', 'songjeong'];
+const samples = places.map((place, i) => ({
+  path: demoFolder + '\\' + String(i + 1).padStart(2, '0') + '-' + place + '.mp4',
+  size: (i + 4) * 104857600,
+  modifiedAt: '2026-12-01T00:00:00.000Z',
+}));
+const folders = new Map([[demoFolder, samples]]);
+const channel = { status: 'CONNECTED', channelId: 'UC-demo-travel-archive', channelName: '여행 기록실 (예제)' };
+const offline = { status: 'DISCONNECTED', channelId: null, channelName: null };
+const thumbnails = new Map();
+let connected = false;
+let jobs = [];
+try {
+  connected = sessionStorage.getItem('demo-connected') === 'true';
+  jobs = JSON.parse(sessionStorage.getItem('demo-jobs') || '[]');
+} catch {
+  jobs = [];
+}
+
+function saveDemo() {
+  try {
+    sessionStorage.setItem('demo-connected', String(connected));
+    sessionStorage.setItem('demo-jobs', JSON.stringify(jobs));
+  } catch {
+    document.getElementById('demo-note').textContent = '예제 모드 · 새로고침하면 예제 대기열이 초기화됩니다.';
+  }
+}
+
+function pickFolder() {
+  return new Promise((resolve, reject) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.webkitdirectory = true;
+    input.oncancel = () => resolve({ status: 'CANCELED' });
+    input.onchange = () => {
+      const files = [...input.files].filter(file => file.webkitRelativePath.split('/').length === 2
+        && /\.(mp4|mov|mkv|webm|avi)$/i.test(file.name));
+      if (!files.length) {
+        reject(new ApiError(404, { message: '이 폴더에 지원하는 영상이 없습니다.' }));
+        return;
+      }
+      const folder = files[0].webkitRelativePath.split('/')[0];
+      const items = files.map(file => ({
+        path: file.webkitRelativePath, size: file.size, modifiedAt: new Date(file.lastModified).toISOString(),
+      }));
+      folders.set(folder, items);
+      resolve({ folder, files: items });
+    };
+    input.click();
+  });
+}
+
+function register({ file, metadata, thumbnailId }) {
+  const key = JSON.stringify(file);
+  const existing = jobs.find(job => job.key === key && job.status !== 'CANCELED');
+  if (existing) return { jobId: existing.id, outcome: 'DUPLICATE' };
+  const job = {
+    id: crypto.randomUUID(), key, queueOrder: jobs.length + 1, metadata,
+    fileName: file.path.split(/[\\/]/).at(-1), totalBytes: file.size, confirmedBytes: 0,
+    status: 'QUEUED', actions: ['CANCEL'], thumbnailStatus: 'NONE',
+    thumbnailName: thumbnails.get(thumbnailId), simulateFailure: file.path.endsWith('02-haeundae.mp4'),
+  };
+  jobs.push(job);
+  return { jobId: job.id, outcome: 'CREATED' };
+}
+
+setInterval(() => {
+  if (!jobs.some(job => ['UPLOADING', 'QUEUED'].includes(job.status))) return;
+  let available = 2;
+  for (const job of jobs.filter(job => job.status === 'UPLOADING')) {
+    job.confirmedBytes = Math.min(job.totalBytes, job.confirmedBytes + Math.ceil(job.totalBytes / 12));
+    if (job.simulateFailure && job.confirmedBytes >= job.totalBytes / 2) {
+      job.simulateFailure = false;
+      job.status = 'FAILED';
+      job.failureCode = 'TRANSIENT_EXHAUSTED';
+      job.actions = ['RETRY'];
+    } else if (job.confirmedBytes >= job.totalBytes) {
+      job.status = 'DONE';
+      if (job.thumbnailName) job.thumbnailStatus = 'APPLIED';
+    } else available--;
+  }
+  for (const job of jobs.filter(job => job.status === 'QUEUED').slice(0, available)) {
+    job.status = 'UPLOADING';
+    job.actions = [];
+  }
+  saveDemo();
+}, 1000);
+
+async function request(method, path, body, { signal } = {}) {
+  signal?.throwIfAborted();
+  switch (method + ' ' + path) {
+    case 'GET /api/channel': return connected ? channel : offline;
+    case 'POST /api/auth/disconnect':
+      connected = false;
+      jobs = [];
+      thumbnails.clear();
+      saveDemo();
+      return offline;
+    case 'GET /api/categories': return { categories: [
+      { id: '19', label: '여행 및 이벤트' }, { id: '22', label: '인물/블로그' }, { id: '30', label: '영화' },
+    ] };
+    case 'POST /api/files/pick-folder': return pickFolder();
+    case 'POST /api/files/scan':
+      if (folders.has(body.folder)) return { folder: body.folder, files: folders.get(body.folder) };
+      throw new ApiError(404, { message: '폴더 선택을 눌러 영상을 불러오거나 예제 폴더로 돌아가세요.' });
+    case 'POST /api/thumbnails': {
+      const thumbnailId = crypto.randomUUID();
+      thumbnails.set(thumbnailId, body.get('file').name);
+      return { thumbnailId };
+    }
+    case 'GET /api/jobs':
+      return { channelId: connected ? channel.channelId : null, concurrency: 2, jobs: structuredClone(jobs), blockReason: null };
+    case 'POST /api/jobs': {
+      const items = body.items.map(register);
+      saveDemo();
+      return { items };
+    }
+  }
+  const [, , , id, action] = path.split('/');
+  const job = jobs.find(item => item.id === id);
+  if (!job?.actions.includes(action.toUpperCase())) throw new ApiError(409, { message: '작업 상태가 바뀌었습니다.' });
+  job.actions = [];
+  job.status = action === 'cancel' ? 'CANCELED' : 'QUEUED';
+  job.failureCode = null;
+  saveDemo();
+  return structuredClone(job);
+}
+const api = { request };
+
+
+const encoder = new TextEncoder();
+
+function fileName(file) {
+  return file.path.split(/[\\/]/).at(-1);
+}
+
+function draftKey(file) {
+  return JSON.stringify([file.path, file.size, file.modifiedAt]);
+}
+
+function newDraft(file) {
+  return {
+    key: draftKey(file),
+    file,
+    metadata: {
+      title: fileName(file).replace(/\.[^.]+$/, ''),
+      description: '',
+      privacy: 'public',
+      madeForKids: false,
+      categoryId: null,
+      defaultAudioLanguage: 'ko',
+      tags: [],
+      containsSyntheticMedia: null,
+    },
+    thumbnail: null,
+  };
+}
+
+const storagePrefix = 'prototype:v1.6:';
+
+function readDraft(file) {
+  const draft = newDraft(file);
+  let saved;
+  try {
+    saved = JSON.parse(sessionStorage.getItem(storagePrefix + draft.key));
+  } catch {
+    return { draft, selected: true };
+  }
+  const data = saved?.metadata;
+  if (typeof saved?.selected !== 'boolean' || !data || typeof data.title !== 'string'
+      || typeof data.description !== 'string' || !Array.isArray(data.tags)
+      || !data.tags.every((tag) => typeof tag === 'string')
+      || metadataIssue({ ...data, title: '검사', description: '' })) {
+    return { draft, selected: true };
+  }
+  for (const key of Object.keys(draft.metadata)) draft.metadata[key] = data[key];
+  return { draft, selected: saved.selected };
+}
+
+function saveDraft({ key, metadata }, selected) {
+  try {
+    sessionStorage.setItem(storagePrefix + key, JSON.stringify({ metadata, selected }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function titleLength(title) {
+  return [...title].length;
+}
+
+function descriptionBytes(description) {
+  return encoder.encode(description).length;
+}
+
+function metadataIssue(metadata, categories = null) {
+  const {
+    title, description, privacy, madeForKids, categoryId, defaultAudioLanguage, tags, containsSyntheticMedia,
+  } = metadata;
+  if (typeof title !== 'string' || !title.trim()) {
+    return { field: 'title', message: '제목을 입력하세요.' };
+  }
+  if (titleLength(title) > 100) {
+    return { field: 'title', message: '제목은 100자 이하로 입력하세요.' };
+  }
+  if (/[<>]/.test(title)) {
+    return { field: 'title', message: '제목에는 < 및 >를 사용할 수 없습니다.' };
+  }
+  if (typeof description !== 'string' || descriptionBytes(description) > 5000) {
+    return { field: 'description', message: '설명은 5,000바이트 이하로 입력하세요.' };
+  }
+  if (/[<>]/.test(description)) {
+    return { field: 'description', message: '설명에는 < 및 >를 사용할 수 없습니다.' };
+  }
+  if (!['public', 'unlisted', 'private'].includes(privacy)) {
+    return { field: 'privacy', message: '공개 범위를 선택하세요.' };
+  }
+  if (typeof madeForKids !== 'boolean') {
+    return { field: 'madeForKids', message: '아동용 여부를 선택하세요.' };
+  }
+  if (categoryId !== null && (
+    typeof categoryId !== 'string' || !categoryId.trim()
+    || (categories !== null && !categories.some(({ id }) => id === categoryId))
+  )) {
+    return { field: 'categoryId', message: '카테고리를 확인하세요.' };
+  }
+  if (![null, 'ko', 'en', 'ja'].includes(defaultAudioLanguage)) {
+    return { field: 'defaultAudioLanguage', message: '영상 언어를 확인하세요.' };
+  }
+  if (!Array.isArray(tags) || tags.some((tag) => typeof tag !== 'string' || !tag.trim())) {
+    return { field: 'tags', message: '태그를 쉼표로 구분해 입력하세요.' };
+  }
+  if (containsSyntheticMedia !== null && typeof containsSyntheticMedia !== 'boolean') {
+    return { field: 'containsSyntheticMedia', message: '변경 또는 합성 콘텐츠 여부를 확인하세요.' };
+  }
+  return null;
+}
+
+const MiB = 1024 ** 2;
+const signatures = new Map([
+  ['image/jpeg', [0xff, 0xd8, 0xff]],
+  ['image/png', [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]],
+]);
+const formatMessage = 'JPG 또는 PNG 이미지 파일을 선택하세요.';
+const pendingSelections = new WeakMap();
+const pendingStages = new WeakMap();
+
+function sizeMessage(file, categoryId) {
+  if (file.size < 4) return '썸네일은 4바이트 이상의 이미지 파일을 선택하세요.';
+  if (categoryId === '30' && file.size > 2 * MiB) return '영화 카테고리의 썸네일은 2 MiB 이하로 선택하세요.';
+  if (file.size > 50 * MiB) return '썸네일은 50 MiB 이하의 이미지 파일을 선택하세요.';
+  return null;
+}
+
+function thumbnailPending(draft) {
+  return pendingSelections.has(draft);
+}
+
+function thumbnailIssue(draft) {
+  const message = thumbnailPending(draft) ? '썸네일 이미지를 확인하는 중입니다.'
+    : draft.thumbnail && sizeMessage(draft.thumbnail.file, draft.metadata.categoryId);
+  return message ? { field: 'thumbnailId', message } : null;
+}
+
+function cancelSelection(draft) {
+  const pending = pendingSelections.get(draft);
+  if (pending?.previewUrl) URL.revokeObjectURL(pending.previewUrl);
+  pendingSelections.delete(draft);
+}
+
+function invalidateThumbnailStage(draft) {
+  pendingStages.delete(draft);
+  if (draft.thumbnail) {
+    draft.thumbnail.thumbnailId = null;
+    draft.thumbnail.stagedChannelId = null;
+  }
+}
+
+function clearThumbnail(draft) {
+  cancelSelection(draft);
+  invalidateThumbnailStage(draft);
+  if (draft.thumbnail) URL.revokeObjectURL(draft.thumbnail.previewUrl);
+  draft.thumbnail = null;
+}
+
+async function chooseThumbnail(draft, file) {
+  cancelSelection(draft);
+  const selection = { previewUrl: null };
+  pendingSelections.set(draft, selection);
+  const isCurrent = () => pendingSelections.get(draft) === selection;
+
+  try {
+    const signature = signatures.get(file.type);
+    if (!signature) throw new Error(formatMessage);
+    const initialSizeMessage = sizeMessage(file, draft.metadata.categoryId);
+    if (initialSizeMessage) throw new Error(initialSizeMessage);
+
+    const header = new Uint8Array(await file.slice(0, signature.length).arrayBuffer());
+    if (!isCurrent()) return;
+    if (!signature.every((byte, index) => header[index] === byte)) throw new Error(formatMessage);
+
+    selection.previewUrl = URL.createObjectURL(file);
+    const image = new Image();
+    image.src = selection.previewUrl;
+    try {
+      await image.decode();
+    } catch {
+      throw new Error('이미지를 읽을 수 없습니다. 다른 파일을 선택하세요.');
+    }
+    if (!isCurrent()) return;
+    const currentSizeMessage = sizeMessage(file, draft.metadata.categoryId);
+    if (currentSizeMessage) throw new Error(currentSizeMessage);
+
+    invalidateThumbnailStage(draft);
+    if (draft.thumbnail) URL.revokeObjectURL(draft.thumbnail.previewUrl);
+    draft.thumbnail = { file, previewUrl: selection.previewUrl, thumbnailId: null, stagedChannelId: null };
+    pendingSelections.delete(draft);
+  } catch (error) {
+    if (!isCurrent()) return;
+    cancelSelection(draft);
+    throw error;
+  }
+}
+
+async function stageThumbnail(draft, channelId, { signal } = {}) {
+  signal?.throwIfAborted();
+  const issue = thumbnailIssue(draft);
+  if (issue) throw new Error(issue.message);
+  const { thumbnail } = draft;
+  if (!thumbnail) return null;
+  if (thumbnail.stagedChannelId === channelId && thumbnail.thumbnailId) return thumbnail.thumbnailId;
+
+  const pending = pendingStages.get(draft);
+  if (pending?.channelId === channelId && pending.signal === signal) return pending.result;
+  invalidateThumbnailStage(draft);
+
+  const data = new FormData();
+  data.append('file', thumbnail.file);
+  const stage = { channelId, signal, result: null };
+  pendingStages.set(draft, stage);
+  stage.result = api.request('POST', '/api/thumbnails', data, { signal }).then(({ thumbnailId }) => {
+    signal?.throwIfAborted();
+    if (pendingStages.get(draft) !== stage || thumbnailIssue(draft)) {
+      throw new Error('썸네일 등록 중 준비 상태가 바뀌었습니다. 다시 시도하세요.');
+    }
+    if (typeof thumbnailId !== 'string' || !thumbnailId) throw new Error('썸네일 등록 응답을 확인할 수 없습니다.');
+    thumbnail.thumbnailId = thumbnailId;
+    thumbnail.stagedChannelId = channelId;
+    return thumbnailId;
+  }).finally(() => {
+    if (pendingStages.get(draft) === stage) pendingStages.delete(draft);
+  });
+  return stage.result;
+}
+
+const { initReview, updateReview } = (() => {
+  const byId = (id) => document.getElementById(id);
+  const disconnected = '업로드를 시작하려면 YouTube 채널을 연결하세요.';
+  const channelChanged = '대상 채널 상태가 바뀌었습니다. 대상 채널을 다시 확인하세요.';
+  const changedDrafts = '선택한 영상이나 설정이 바뀌었습니다. 창을 닫고 다시 확인하세요.';
+  const uncertainResult = '등록 결과를 확인할 수 없습니다. 같은 요청을 다시 보내 결과를 확인하세요.';
+  const submissionTimeout = 30_000;
+  const blockMessages = {
+    AUTH_REQUIRED: '로그인 갱신까지 대기열이 보류되었습니다.',
+    CHANNEL_MISMATCH: '기존 채널을 다시 연결할 때까지 대기열이 보류되었습니다.',
+    QUOTA_EXCEEDED: 'YouTube 할당량으로 대기열이 보류되었습니다. 대기열에서 재개한 뒤 다시 확인하세요.',
+  };
+  const privacyLabels = { public: '공개', unlisted: '일부 공개', private: '비공개' };
+  const fieldLabels = {
+    title: '제목',
+    description: '설명',
+    privacy: '공개 범위',
+    madeForKids: '아동용 여부',
+    categoryId: '카테고리',
+    defaultAudioLanguage: '영상 언어',
+    tags: '태그',
+    containsSyntheticMedia: '변경 또는 합성 콘텐츠',
+    thumbnailId: '썸네일',
+  };
+
+  let app;
+  let editDraft;
+  let order = [];
+  let reviewed = [];
+  let dragFrom = null;
+  let dropTarget = null;
+  let submitting = false;
+  let pendingSubmission = null;
+  let queueCheck = null;
+  let rowError = null;
+
+  function syncReviewOrder(previous, selected) {
+    const remaining = new Set(selected);
+    const retained = previous.filter((key) => remaining.delete(key));
+    return [...retained, ...remaining];
+  }
+
+  function moveReviewItem(order, from, to) {
+    const valid = (index) => Number.isInteger(index) && index >= 0 && index < order.length;
+    if (!valid(from) || !valid(to) || from === to) return order;
+    const next = [...order];
+    const [key] = next.splice(from, 1);
+    next.splice(to, 0, key);
+    return next;
+  }
+
+  function issueFor(draft) {
+    const metadata = metadataIssue(draft.metadata, app.state.categories);
+    if (metadata) return { ...metadata, field: `metadata.${metadata.field}` };
+    return thumbnailIssue(draft);
+  }
+
+  function connectedTo(channelId) {
+    return Boolean(channelId) && app.state.channel?.status === 'CONNECTED' && app.state.channel.channelId === channelId;
+  }
+
+  function assertChannel(channelId) {
+    if (!connectedTo(channelId)) throw new Error(channelChanged);
+  }
+
+  async function readQueueBlock(channelId, signal) {
+    const queue = await api.request('GET', '/api/jobs', undefined, { signal });
+    assertChannel(channelId);
+    if (queue.channelId !== channelId) throw new Error(channelChanged);
+    if (!Object.hasOwn(queue, 'blockReason')) throw new Error('대기열 상태를 확인할 수 없습니다.');
+    return queue.blockReason;
+  }
+
+  function sameDrafts(submission, drafts) {
+    return submission.items.length === drafts.length && drafts.every((draft, index) => {
+      const item = submission.items[index];
+      return item.key === draft.key
+        && item.thumbnailFile === (draft.thumbnail?.file ?? null)
+        && JSON.stringify(item.request.metadata) === JSON.stringify(draft.metadata);
+    });
+  }
+
+  function assertDrafts(submission, drafts) {
+    const { selectedKeys, drafts: liveDrafts } = app.state;
+    const current = new Set(liveDrafts);
+    if (selectedKeys.size !== drafts.length
+        || !drafts.every((draft) => selectedKeys.has(draft.key) && current.has(draft))
+        || !sameDrafts(submission, drafts)) {
+      throw new Error(changedDrafts);
+    }
+    for (const draft of drafts) {
+      const issue = issueFor(draft);
+      if (issue) throw new Error(issue.message);
+    }
+  }
+
+  function resultMatches(result, count) {
+    return Array.isArray(result.items) && result.items.length === count
+      && result.items.every((item) => typeof item?.jobId === 'string'
+        && ['CREATED', 'DUPLICATE'].includes(item.outcome));
+  }
+
+  function canReplay(drafts, channelId) {
+    return pendingSubmission?.drafts === drafts && pendingSubmission.request.channelId === channelId;
+  }
+
+  async function submitReview(drafts, channel) {
+    const deadline = requestDeadline('업로드 등록 확인 시간이 초과되었습니다. 다시 시도하세요.', submissionTimeout);
+    try {
+      return await submitBeforeDeadline(drafts, channel, deadline.signal);
+    } finally {
+      deadline.clear();
+    }
+  }
+
+  async function submitBeforeDeadline(drafts, channel, signal) {
+    const channelId = channel?.channelId;
+    if (channel?.status !== 'CONNECTED' || !drafts.length) throw new Error(disconnected);
+    await app.refreshChannel({ signal });
+    assertChannel(channelId);
+
+    const retrying = canReplay(drafts, channelId);
+    const submission = retrying ? pendingSubmission : {
+      drafts,
+      items: drafts.map((draft) => ({
+        key: draft.key,
+        thumbnailFile: draft.thumbnail?.file ?? null,
+        request: structuredClone({ file: draft.file, metadata: draft.metadata }),
+      })),
+      request: null,
+    };
+    if (!retrying) assertDrafts(submission, drafts);
+
+    const block = await readQueueBlock(channelId, signal);
+    queueCheck = { channelId, block };
+    if (block) throw new Error(blockMessages[block] ?? '대기열이 보류되었습니다.');
+
+    if (!retrying) {
+      for (const [index, item] of submission.items.entries()) {
+        if (!item.thumbnailFile) continue;
+        await app.refreshChannel({ signal });
+        assertChannel(channelId);
+        assertDrafts(submission, drafts);
+        try {
+          item.request.thumbnailId = await stageThumbnail(drafts[index], channelId, { signal });
+        } catch (error) {
+          if (!signal.aborted) rowError = { key: item.key, field: 'thumbnailId', message: error.message };
+          throw error;
+        }
+      }
+      await app.refreshChannel({ signal });
+      assertDrafts(submission, drafts);
+      if (submission.items.some(({ request }, index) => request.thumbnailId
+          && (drafts[index].thumbnail.thumbnailId !== request.thumbnailId
+            || drafts[index].thumbnail.stagedChannelId !== channelId))) {
+        throw new Error('임시 썸네일 등록 상태가 바뀌었습니다. 다시 시도하세요.');
+      }
+      submission.request = { channelId, submissionId: crypto.randomUUID(), items: submission.items.map(({ request }) => request) };
+    }
+
+    assertChannel(channelId);
+    signal.throwIfAborted();
+    let result;
+    try {
+      result = await api.request('POST', '/api/jobs', submission.request, { signal });
+      if (!resultMatches(result, drafts.length)) throw new Error(uncertainResult);
+    } catch (error) {
+      if (mutationOutcomeUnknown(error)) {
+        pendingSubmission = submission;
+        throw new Error(uncertainResult, { cause: error });
+      }
+      if (blockMessages[error.code]) queueCheck = { channelId, block: error.code };
+      if (!retrying || !(blockMessages[error.code] || error.code === 'DISCONNECTING')) pendingSubmission = null;
+      const item = submission.items[error.itemIndex];
+      if (item) {
+        const expired = error.code === 'THUMBNAIL_NOT_FOUND' && item.request.thumbnailId;
+        if (expired) invalidateThumbnailStage(drafts[error.itemIndex]);
+        rowError = {
+          key: item.key,
+          field: expired ? null : error.field,
+          message: expired ? '임시 썸네일이 만료되었습니다. 업로드 시작을 누르면 같은 이미지를 다시 등록합니다.' : error.message,
+        };
+      }
+      throw error;
+    }
+
+    pendingSubmission = null;
+    for (const draft of drafts) invalidateThumbnailStage(draft);
+    document.dispatchEvent(new CustomEvent('jobs-changed'));
+    return result;
+  }
+
+  function showMessage(element, message) {
+    element.textContent = message;
+    element.hidden = !message;
+  }
+
+  function setFeedback(message, error = false) {
+    const feedback = byId('review-feedback');
+    feedback.classList.toggle('error', error);
+    showMessage(feedback, message);
+  }
+
+  function renderRows(focusKey) {
+    const list = byId('review-order');
+    let nextFocus;
+    const publicCount = reviewed.filter(({ metadata }) => metadata.privacy === 'public').length;
+    byId('review-count').textContent = `선택 ${reviewed.length}개 중 공개 ${publicCount}개`;
+    byId('review-public').hidden = publicCount === 0;
+    list.replaceChildren();
+    for (const [index, draft] of reviewed.entries()) {
+      const { file, key, metadata, thumbnail } = draft;
+      const name = fileName(file);
+      const item = document.createElement('li');
+      item.dataset.index = index;
+      const number = document.createElement('span');
+      number.className = 'review-number';
+      number.textContent = index + 1;
+      const details = document.createElement('div');
+      details.className = 'review-details';
+      const filename = document.createElement('strong');
+      filename.textContent = name;
+      const title = document.createElement('span');
+      title.textContent = metadata.title || '제목 미입력';
+      const settings = document.createElement('small');
+      const kids = metadata.madeForKids === true ? '아동용'
+        : metadata.madeForKids === false ? '아동용 아님' : '아동용 여부 미선택';
+      settings.textContent = `공개 범위 · ${privacyLabels[metadata.privacy] ?? '선택 안 함'} / ${kids}`;
+      const image = document.createElement('small');
+      image.textContent = `썸네일 · ${thumbnail?.file.name ?? '지정 안 함'}`;
+      details.append(filename, title, settings, image);
+
+      const issue = (rowError?.key === key ? rowError : null) ?? issueFor(draft);
+      if (issue) {
+        item.dataset.invalid = '';
+        const error = document.createElement('small');
+        error.className = 'error';
+        error.textContent = issue.message;
+        details.append(error);
+        if (issue.field) {
+          const edit = document.createElement('button');
+          edit.className = 'btn';
+          edit.type = 'button';
+          edit.disabled = submitting;
+          const label = fieldLabels[issue.field.replace(/^metadata\./, '')];
+          edit.textContent = label ? `${label} 수정` : '영상 확인';
+          edit.addEventListener('click', () => {
+            byId('review-dialog').close();
+            editDraft(key, issue.field);
+          });
+          details.append(edit);
+        }
+      }
+
+      const handle = document.createElement('button');
+      handle.type = 'button';
+      handle.className = 'btn review-handle';
+      handle.textContent = '⋮⋮';
+      handle.draggable = !submitting;
+      handle.disabled = submitting;
+      handle.setAttribute('aria-label', `${name} 순서 변경`);
+      handle.setAttribute('aria-describedby', 'review-order-help');
+      const controls = document.createElement('div');
+      controls.className = 'review-controls';
+      controls.append(handle);
+      for (const [label, target] of [['위로', index - 1], ['아래로', index + 1]]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn';
+        button.textContent = label;
+        button.setAttribute('aria-label', `${name} ${label}`);
+        button.disabled = submitting || target < 0 || target >= reviewed.length;
+        button.addEventListener('click', () => move(index, target));
+        controls.append(button);
+      }
+      item.append(number, details, controls);
+      list.append(item);
+      if (focusKey === key) nextFocus = handle;
+    }
+    nextFocus?.focus();
+  }
+
+  function updateControls() {
+    const { channel } = app.state;
+    const connected = connectedTo(channel?.channelId);
+    byId('review-channel').hidden = !channel?.channelId;
+    byId('review-channel-name').textContent = channel?.channelName ?? '';
+    byId('review-channel-id').textContent = channel?.channelId ?? '';
+    const check = queueCheck?.channelId === channel?.channelId ? queueCheck : null;
+    const readiness = (!connected && disconnected) || check?.error
+      || ((!check || check.pending) && '대기열 상태를 확인하는 중입니다.')
+      || (check?.block && (blockMessages[check.block] ?? '대기열이 보류되었습니다.')) || '';
+    showMessage(byId('review-readiness'), readiness);
+    const start = byId('start-review');
+    const retrying = connected && canReplay(reviewed, channel.channelId);
+    start.textContent = retrying ? '같은 요청 다시 보내기' : '업로드 시작';
+    start.disabled = submitting || !app.state.folderReady || !connected || Boolean(readiness) || !reviewed.length
+      || (!retrying && reviewed.some(issueFor));
+    byId('close-review').disabled = submitting;
+  }
+
+  async function checkAvailability() {
+    const channelId = app.state.channel?.channelId;
+    queueCheck = null;
+    if (!connectedTo(channelId)) {
+      updateControls();
+      return;
+    }
+    const check = { channelId, pending: true };
+    queueCheck = check;
+    updateControls();
+    const deadline = requestDeadline('대기열 확인 시간이 초과되었습니다. 창을 닫고 다시 확인하세요.');
+    try {
+      check.block = await readQueueBlock(channelId, deadline.signal);
+    } catch (error) {
+      check.error = error instanceof TypeError ? '대기열 상태를 확인할 수 없습니다. 창을 닫고 다시 확인하세요.' : error.message;
+    } finally {
+      deadline.clear();
+      check.pending = false;
+      if (queueCheck === check && byId('review-dialog').open && !submitting) updateControls();
+    }
+  }
+
+  function openReview() {
+    const dialog = byId('review-dialog');
+    const selected = app.state.drafts.filter(({ key }) => app.state.selectedKeys.has(key));
+    if (dialog.open || !app.state.folderReady || !selected.length) return;
+    order = syncReviewOrder(order, selected.map(({ key }) => key));
+    const byKey = new Map(selected.map((draft) => [draft.key, draft]));
+    reviewed = order.map((key) => byKey.get(key));
+    rowError = null;
+    if (pendingSubmission) {
+      if (sameDrafts(pendingSubmission, reviewed)) pendingSubmission.drafts = reviewed;
+      else pendingSubmission = null;
+    }
+    byId('review-order-status').textContent = '';
+    setFeedback(pendingSubmission ? uncertainResult : '');
+    renderRows();
+    dialog.showModal();
+    dialog.scrollTop = 0;
+    dialog.querySelector('.dialog-content').scrollTop = 0;
+    dialog.querySelector('.review-scroll').scrollTop = 0;
+    void checkAvailability();
+  }
+
+  async function startReview() {
+    if (submitting || byId('start-review').disabled) return;
+    const dialog = byId('review-dialog');
+    submitting = true;
+    rowError = null;
+    byId('review-order').setAttribute('aria-busy', 'true');
+    updateControls();
+    renderRows();
+    setFeedback('선택한 영상을 대기열에 등록하는 중입니다.');
+    try {
+      const result = await submitReview(reviewed, app.state.channel);
+      const created = result.items.filter(({ outcome }) => outcome === 'CREATED').length;
+      showMessage(byId('status'), `새 작업 ${created}개 등록 · 중복 ${result.items.length - created}개`);
+      dialog.close();
+      app.showView('queue');
+      byId('queue').focus();
+    } catch (error) {
+      const blocked = queueCheck?.channelId === app.state.channel?.channelId && queueCheck?.block;
+      const message = error instanceof TypeError ? '서버에 연결할 수 없습니다. 다시 시도하세요.' : error.message;
+      setFeedback(rowError || blocked ? '' : message, true);
+    } finally {
+      submitting = false;
+      byId('review-order').removeAttribute('aria-busy');
+      if (dialog.open) {
+        renderRows();
+        const channelId = app.state.channel?.channelId;
+        if (connectedTo(channelId) && queueCheck?.channelId !== channelId) void checkAvailability();
+        else updateControls();
+        const invalid = byId('review-order').querySelector('li[data-invalid] button');
+        (invalid ?? (byId('start-review').disabled ? byId('close-review') : byId('start-review'))).focus();
+      }
+    }
+  }
+
+  function move(from, to) {
+    if (submitting) return;
+    const next = moveReviewItem(order, from, to);
+    if (next === order) return;
+    order = next;
+    reviewed = moveReviewItem(reviewed, from, to);
+    if (pendingSubmission) {
+      pendingSubmission = null;
+      setFeedback('');
+    }
+    const draft = reviewed[to];
+    renderRows(draft.key);
+    updateControls();
+    byId('review-order-status').textContent = `${fileName(draft.file)} 영상을 ${to + 1}번으로 이동했습니다.`;
+  }
+
+  function clearDrag() {
+    dropTarget?.removeAttribute('data-drop');
+    dropTarget = null;
+    dragFrom = null;
+  }
+
+  function dropSide(row, clientY) {
+    const box = row.getBoundingClientRect();
+    return clientY < box.top + box.height / 2 ? 'before' : 'after';
+  }
+
+  function updateReview() {
+    byId('check').disabled = !app.state.folderReady || app.state.selectedKeys.size === 0;
+    if (!byId('review-dialog').open || submitting) return;
+    const index = Number(document.activeElement.closest('li[data-index]')?.dataset.index);
+    renderRows(reviewed[index]?.key);
+    updateControls();
+  }
+
+  function initReview(application, editReviewedDraft) {
+    app = application;
+    editDraft = editReviewedDraft;
+    const dialog = byId('review-dialog');
+    const list = byId('review-order');
+    byId('check').addEventListener('click', openReview);
+    byId('start-review').addEventListener('click', startReview);
+    byId('close-review').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', (event) => {
+      if (submitting) event.preventDefault();
+    });
+    dialog.addEventListener('close', clearDrag);
+    document.addEventListener('channel-changed', () => {
+      if (!dialog.open) return;
+      if (!submitting) void checkAvailability();
+      else if (!connectedTo(queueCheck?.channelId)) queueCheck = null;
+    });
+
+    list.addEventListener('keydown', (event) => {
+      if (!event.target.closest('.review-handle') || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      const from = Number(event.target.closest('li').dataset.index);
+      move(from, from + (event.key === 'ArrowUp' ? -1 : 1));
+    });
+    list.addEventListener('dragstart', (event) => {
+      if (submitting || !event.target.closest('.review-handle')) return;
+      dragFrom = Number(event.target.closest('li').dataset.index);
+      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.setData('text/plain', 'upload-order');
+    });
+    list.addEventListener('dragover', (event) => {
+      const row = event.target.closest('li');
+      if (dragFrom === null || !row) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'move';
+      if (dropTarget !== row) dropTarget?.removeAttribute('data-drop');
+      dropTarget = row;
+      row.dataset.drop = dropSide(row, event.clientY);
+    });
+    list.addEventListener('drop', (event) => {
+      const row = event.target.closest('li');
+      if (dragFrom === null || !row) return;
+      event.preventDefault();
+      const from = dragFrom;
+      const insertion = Number(row.dataset.index) + (dropSide(row, event.clientY) === 'after' ? 1 : 0);
+      clearDrag();
+      move(from, insertion - Number(from < insertion));
+    });
+    list.addEventListener('dragend', clearDrag);
+  }
+  return { initReview, updateReview };
+})();
+
+
+const { initQueue } = (() => {
+  const pollDelay = 2_000;
+  const readTimeout = 10_000;
+  const studioUrl = 'https://studio.youtube.com/';
+  const statusLabels = {
+    QUEUED: '대기 중', UPLOADING: '업로드 중', RETRY_WAIT: '재시도 대기', BLOCKED: '일시 중지',
+    FAILED: '업로드 실패', NEEDS_REVIEW: '확인 필요', DONE: '업로드 완료', CANCELED: '취소됨',
+  };
+  const thumbnailLabels = {
+    WAITING_PROCESSING: '썸네일 적용 대기', APPLIED: '썸네일 적용 완료', FAILED: '썸네일 적용 실패',
+  };
+  const privacyLabels = { public: '공개', unlisted: '일부 공개', private: '비공개' };
+  const blockMessages = {
+    AUTH_REQUIRED: '업로드를 계속하려면 Google에 다시 로그인하세요.',
+    CHANNEL_MISMATCH: '기존에 연결한 채널로 다시 로그인하세요.',
+    QUOTA_EXCEEDED: 'YouTube 할당량을 초과했습니다. 할당량이 복구된 뒤 대기열을 재개하세요.',
+  };
+  const failureMessages = {
+    AUTH_REQUIRED: 'Google 로그인이 필요합니다.',
+    CHANNEL_MISMATCH: '연결된 채널이 일치하지 않습니다.',
+    QUOTA_EXCEEDED: '할당량 초과로 전송을 중단했습니다.',
+    TRANSIENT_ERROR: '일시적인 전송 오류가 발생했습니다.',
+    TRANSIENT_EXHAUSTED: '일시적인 전송 오류로 자동 재시도 횟수를 초과했습니다.',
+    METADATA_REJECTED: 'YouTube에서 영상 상세정보를 거부했습니다.',
+    FILE_CHANGED: '등록한 뒤 영상 파일이 변경되었습니다.',
+    UPLOAD_REJECTED: 'YouTube에서 영상 업로드를 거부했습니다.',
+    FINAL_RESULT_UNKNOWN: '업로드의 최종 결과를 확인할 수 없습니다.',
+    THUMBNAIL_PROCESSING_FAILED: 'YouTube에서 영상 처리가 실패했습니다.',
+    THUMBNAIL_PROCESSING_TIMEOUT: '영상 처리 대기 시간이 지났습니다.',
+    THUMBNAIL_SOURCE_MISSING: '저장된 썸네일 파일이 없습니다.',
+    THUMBNAIL_REJECTED: 'YouTube에서 썸네일을 거부했습니다.',
+    THUMBNAIL_RETRY_EXHAUSTED: '썸네일 자동 재시도 횟수를 초과했습니다.',
+  };
+  const actions = new Map([
+    ['CANCEL', { label: '취소', path: 'cancel', panel: 'job-cancel', buttons: ['confirm-job-cancel'] }],
+    ['RETRY', { label: '재시도', path: 'retry' }],
+    ['EDIT_METADATA', { label: '상세정보 수정', path: 'retry', panel: 'job-metadata', buttons: ['save-job-metadata'] }],
+    ['RESOLVE', { label: '업로드 결과 확인', path: 'resolve', panel: 'job-resolve', buttons: ['restart-job', 'attach-job-video'] }],
+    ['RETRY_THUMBNAIL', { label: '썸네일 재시도', path: 'thumbnail/retry', panel: 'job-thumbnail', buttons: ['retry-existing-thumbnail', 'retry-new-thumbnail'] }],
+  ]);
+  const metadataLabels = {
+    title: '제목', description: '설명', privacy: '공개 범위', madeForKids: '아동용 여부', categoryId: '카테고리',
+    defaultAudioLanguage: '영상 언어', tags: '태그', containsSyntheticMedia: '변경 또는 합성 콘텐츠',
+  };
+  const numberFormat = new Intl.NumberFormat('ko');
+  const dateFormat = new Intl.DateTimeFormat('ko', { dateStyle: 'medium', timeStyle: 'short' });
+  const channelChangedMessage = '채널 연결이 바뀌었습니다. 대기열 상태를 다시 확인하세요.';
+  const actionTimeoutMessage = '요청 시간이 초과되었습니다. 다시 시도하세요.';
+  const byId = (id) => document.getElementById(id);
+  const rows = new Map();
+  const pendingJobs = new Map();
+  let app;
+  let metadataControls;
+  let latestQueue = null;
+  let channelId;
+  let channelRevision = 0;
+  let jobsRevision = 0;
+  let pollTimer;
+  let pendingRefresh;
+  let refreshing = false;
+  let jobRead;
+  let resuming = false;
+  let dialogJob = null;
+
+  class UnknownQueueOutcome extends Error {
+    constructor(cause) {
+      super('요청 결과를 확인할 수 없습니다. 대기열 상태를 확인하세요.', { cause });
+    }
+  }
+
+  function showText(target, message) {
+    if (target.textContent !== (message ?? '')) target.textContent = message ?? '';
+    target.hidden = !message;
+  }
+
+  function element(tag, text, className) {
+    const node = document.createElement(tag);
+    if (text) node.textContent = text;
+    if (className) node.className = className;
+    return node;
+  }
+
+  function link(label, url) {
+    const node = element('a', label);
+    node.href = url;
+    node.target = '_blank';
+    node.rel = 'noopener noreferrer';
+    return node;
+  }
+
+  function jobWithId(id) {
+    return latestQueue?.jobs.find((job) => job.id === id);
+  }
+
+  function focusJob(id, action) {
+    const row = rows.get(id);
+    (row?.focusTargets.get(action) ?? row?.status)?.focus({ preventScroll: true });
+  }
+
+  function renderRow(job, signature) {
+    const row = element('tr');
+    row.dataset.jobId = job.id;
+    const order = element('th', String(job.queueOrder));
+    order.scope = 'row';
+    const name = element('td', '', 'queue-name');
+    const focusTargets = new Map();
+    name.append(element('strong', job.fileName), element('small', job.metadata.title));
+    if (job.videoId) {
+      const watchLink = link('YouTube에서 영상 보기', `https://www.youtube.com/watch?v=${encodeURIComponent(job.videoId)}`);
+      const studioLink = link('YouTube Studio', studioUrl);
+      for (const [key, target] of [['watch', watchLink], ['studio', studioLink]]) {
+        target.dataset.action = key;
+        focusTargets.set(key, target);
+      }
+      const watch = element('p');
+      watch.append(watchLink);
+      const studio = element('small', '영상 처리 상태는 ');
+      studio.append(studioLink, '에서 확인하세요.');
+      name.append(watch, studio);
+    }
+
+    const details = element('td');
+    const status = element('span', statusLabels[job.status] ?? job.status, 'queue-job-status');
+    status.tabIndex = -1;
+    status.dataset.status = job.status;
+    details.append(status);
+    if (job.failureCode) {
+      details.append(element('p', failureMessages[job.failureCode] ?? job.failureCode, 'error'));
+    }
+    if (job.retryAt) {
+      const time = element('time', dateFormat.format(new Date(job.retryAt)));
+      time.dateTime = job.retryAt;
+      const retry = element('small', '다음 재시도 ');
+      retry.append(time);
+      details.append(retry);
+    }
+    if (job.thumbnailStatus !== 'NONE') {
+      const text = thumbnailLabels[job.thumbnailStatus] ?? job.thumbnailStatus;
+      details.append(element('p', job.thumbnailName ? `${text} · ${job.thumbnailName}` : text));
+      if (job.thumbnailFailureCode) {
+        details.append(element('p', failureMessages[job.thumbnailFailureCode] ?? job.thumbnailFailureCode, 'error'));
+      }
+    } else if (job.thumbnailName) {
+      details.append(element('small', `썸네일 · ${job.thumbnailName}`));
+    }
+
+    const progress = element('td', '', 'queue-progress');
+    const percent = job.totalBytes ? Math.floor(job.confirmedBytes / job.totalBytes * 100) : 0;
+    const bar = element('progress');
+    bar.max = job.totalBytes || 1;
+    bar.value = job.confirmedBytes;
+    bar.setAttribute('aria-label', `${job.fileName} 진행률`);
+    progress.append(element('strong', `${percent}%`), bar, element('small',
+      `${numberFormat.format(job.confirmedBytes)} / ${numberFormat.format(job.totalBytes)} 바이트`));
+
+    const cell = element('td');
+    const controls = element('div', '', 'queue-actions');
+    for (const action of job.actions) {
+      const definition = actions.get(action);
+      if (!definition) continue;
+      const button = element('button', definition.label, 'btn');
+      button.type = 'button';
+      button.dataset.action = action;
+      button.setAttribute('aria-disabled', String(pendingJobs.has(job.id)));
+      button.addEventListener('click', () => {
+        if (pendingJobs.has(job.id)) return;
+        if (definition.panel) openJobDialog(job, action);
+        else void runDirectAction(job.id, action);
+      });
+      focusTargets.set(action, button);
+      controls.append(button);
+    }
+    cell.append(controls);
+    row.append(order, name, element('td', privacyLabels[job.metadata.privacy]), details, progress, cell);
+    rows.set(job.id, { row, status, focusTargets, signature });
+    return row;
+  }
+
+  function renderQueue() {
+    const focused = document.activeElement;
+    const focusedId = focused?.closest('tr[data-job-id]')?.dataset.jobId;
+    const activeAction = focused?.dataset.action;
+    const jobs = latestQueue?.jobs ?? [];
+    const body = byId('queue-rows');
+    const ids = new Set(jobs.map((job) => job.id));
+    for (const [id, entry] of rows) {
+      if (ids.has(id)) continue;
+      entry.row.remove();
+      rows.delete(id);
+    }
+    let next = body.firstElementChild;
+    for (const job of [...jobs].sort((first, second) => first.queueOrder - second.queueOrder)) {
+      const signature = JSON.stringify([job, pendingJobs.has(job.id)]);
+      const entry = rows.get(job.id);
+      if (entry && entry.signature !== signature) {
+        if (next === entry.row) next = next.nextElementSibling;
+        entry.row.remove();
+      }
+      const row = entry?.signature === signature ? entry.row : renderRow(job, signature);
+      if (row !== next) body.insertBefore(row, next);
+      next = row.nextElementSibling;
+    }
+    byId('queue-table').hidden = jobs.length === 0;
+    showText(byId('queue-empty'), jobs.length ? '' : latestQueue
+      ? '등록된 업로드가 없습니다.' : channelId === null
+        ? 'YouTube 채널을 연결하면 대기열을 확인할 수 있습니다.' : '대기열 상태를 확인하는 중입니다.');
+    showText(byId('queue-summary'), latestQueue && `${jobs.length}개 작업 · 동시 전송 ${latestQueue.concurrency}개`);
+    const block = latestQueue?.blockReason;
+    byId('queue-block').hidden = !block;
+    showText(byId('queue-block-message'), blockMessages[block]);
+    byId('queue-login').hidden = block !== 'AUTH_REQUIRED' && block !== 'CHANNEL_MISMATCH';
+    byId('queue-resume').hidden = block !== 'QUOTA_EXCEEDED';
+    byId('queue-resume').disabled = resuming || app.state.channel?.status !== 'CONNECTED';
+    if (focusedId) focusJob(focusedId, activeAction);
+  }
+
+  function queueVisible() {
+    return app.state.view === 'queue' && document.visibilityState === 'visible';
+  }
+
+  function refreshInBackground() {
+    void refreshQueue().catch(() => {});
+  }
+
+  function refreshQueue() {
+    clearTimeout(pollTimer);
+    if (!pendingRefresh) {
+      pendingRefresh = Promise.withResolvers();
+      queueMicrotask(drainRefresh);
+    }
+    return pendingRefresh.promise;
+  }
+
+  function setQueue(queue) {
+    latestQueue = queue;
+    renderQueue();
+    if (dialogJob && !jobWithId(dialogJob.id)?.actions.includes(dialogJob.action)) closeJobDialog();
+  }
+
+  async function drainRefresh() {
+    if (refreshing || !pendingRefresh) return;
+    refreshing = true;
+    const ticket = pendingRefresh;
+    pendingRefresh = null;
+    const error = byId('queue-error');
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timeout = setTimeout(() => controller.abort(), readTimeout);
+    let revision = channelRevision;
+    const delayNotice = setTimeout(() => {
+      if (revision === channelRevision && error.hidden) {
+        showText(error, '대기열 상태를 확인하는 데 시간이 걸리고 있습니다.');
+      }
+    }, pollDelay);
+
+    try {
+      const channelError = await app.refreshChannel({ signal }).then(() => null, (failure) => failure);
+      signal.throwIfAborted();
+      revision = channelRevision;
+      const requestJobsRevision = jobsRevision;
+      jobRead = controller;
+      const queue = await api.request('GET', '/api/jobs', undefined, { signal });
+      if (revision !== channelRevision) throw new Error(channelChangedMessage);
+      if (channelError) throw channelError;
+      if (requestJobsRevision !== jobsRevision) {
+        // A mutation superseded this read. Keep its callers waiting for an applied snapshot.
+        ticket.resolve(refreshQueue());
+        return;
+      }
+      if (!Array.isArray(queue.jobs) || queue.channelId !== channelId) throw new Error(channelChangedMessage);
+      showText(error, '');
+      setQueue(queue);
+      ticket.resolve(queue);
+    } catch (failure) {
+      if (revision === channelRevision) {
+        const message = failure instanceof ApiError ? ` ${failure.message}` : '';
+        showText(error, `대기열 상태를 갱신할 수 없습니다.${message}`);
+      }
+      ticket.reject(failure);
+    } finally {
+      clearTimeout(timeout);
+      clearTimeout(delayNotice);
+      jobRead = null;
+      refreshing = false;
+      if (pendingRefresh) void drainRefresh();
+      else if (queueVisible()) pollTimer = setTimeout(refreshInBackground, pollDelay);
+    }
+  }
+
+  function onChannelChanged(channel) {
+    const changed = channelId !== channel.channelId;
+    if (changed) {
+      channelId = channel.channelId;
+      channelRevision += 1;
+      jobRead?.abort();
+      latestQueue = null;
+      pendingJobs.clear();
+      resuming = false;
+      if (dialogJob) closeJobDialog();
+      showText(byId('queue-error'), '');
+      showText(byId('queue-feedback'), '');
+    }
+    renderQueue();
+    if (queueVisible() && (!refreshing || jobRead)) refreshInBackground();
+  }
+
+  function announce(message, error = false) {
+    const feedback = byId('queue-feedback');
+    feedback.classList.toggle('error', error);
+    feedback.classList.toggle('status', !error);
+    showText(feedback, message);
+  }
+
+  function actionError(error) {
+    return error instanceof TypeError ? '서버에 연결할 수 없습니다. 다시 시도하세요.' : error.message;
+  }
+
+  function stateMessage(job) {
+    return `${job.fileName} · ${statusLabels[job.status] ?? job.status}`;
+  }
+
+  async function refreshAfterMutation() {
+    jobsRevision += 1;
+    const revision = channelRevision;
+    let timeout;
+    try {
+      const deadline = new Promise((_, reject) => {
+        timeout = setTimeout(() => {
+          const message = '확인 시간이 초과되어 대기열 상태를 갱신할 수 없습니다.';
+          if (revision === channelRevision) showText(byId('queue-error'), message);
+          reject(new DOMException(message, 'TimeoutError'));
+        }, 2 * readTimeout);
+      });
+      return await Promise.race([refreshQueue().catch(() => null), deadline]);
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  async function reconcileMutation(error, revision, id) {
+    if (revision !== channelRevision) return error;
+    const conflict = error.status === 409;
+    if (!conflict && !mutationOutcomeUnknown(error)) return error;
+
+    const outcome = conflict ? error : new UnknownQueueOutcome(error);
+    if (!conflict) announce(outcome.message, true);
+    const refreshed = await refreshAfterMutation();
+    if (refreshed && revision === channelRevision && id) {
+      const current = refreshed.jobs.find((item) => item.id === id);
+      const message = conflict ? '작업 상태가 바뀌었습니다.' : outcome.message;
+      announce(current ? `${message} ${stateMessage(current)}` : message, true);
+    }
+    return outcome;
+  }
+
+  function isJob(job) {
+    return typeof job?.id === 'string' && typeof job.status === 'string' && typeof job.fileName === 'string'
+      && Array.isArray(job.actions) && job.metadata && typeof job.metadata === 'object';
+  }
+
+  function runJobAction(id, action, payload = {}) {
+    return performJobAction(id, action, () => payload);
+  }
+
+  async function performJobAction(id, action, makePayload) {
+    const job = jobWithId(id);
+    const definition = actions.get(action);
+    if (!definition || !job?.actions.includes(action) || pendingJobs.has(id)) {
+      throw new Error('현재 작업에는 이 동작을 실행할 수 없습니다.');
+    }
+    const revision = channelRevision;
+    const attempt = {};
+    pendingJobs.set(id, attempt);
+    announce('');
+    renderQueue();
+    const { signal, clear } = requestDeadline(actionTimeoutMessage);
+    let posted = false;
+    try {
+      const payload = await makePayload(signal);
+      if (revision !== channelRevision || !jobWithId(id)?.actions.includes(action)) throw new Error(channelChangedMessage);
+      signal.throwIfAborted();
+      posted = true;
+      const result = await api.request('POST', `/api/jobs/${encodeURIComponent(id)}/${definition.path}`, payload, { signal });
+      if (revision === channelRevision) {
+        if (!isJob(result) || result.id !== id) throw new ApiError(200);
+        jobsRevision += 1;
+        if (jobWithId(id) === job) {
+          latestQueue.jobs = latestQueue.jobs.map((item) => item.id === id ? result : item);
+          announce(stateMessage(result));
+          renderQueue();
+        }
+        refreshInBackground();
+      }
+      return result;
+    } catch (error) {
+      throw posted ? await reconcileMutation(error, revision, id) : error;
+    } finally {
+      clear();
+      if (pendingJobs.get(id) === attempt) {
+        pendingJobs.delete(id);
+        renderQueue();
+      }
+    }
+  }
+
+  async function runDirectAction(id, action) {
+    const revision = channelRevision;
+    try {
+      await runJobAction(id, action);
+    } catch (error) {
+      if (revision === channelRevision && error.status !== 409 && error.name !== 'TimeoutError'
+          && !(error instanceof UnknownQueueOutcome)) {
+        announce(actionError(error), true);
+      }
+    }
+  }
+
+  async function resumeQueue() {
+    if (resuming || latestQueue?.blockReason !== 'QUOTA_EXCEEDED' || app.state.channel?.status !== 'CONNECTED') {
+      throw new Error('현재 대기열을 재개할 수 없습니다.');
+    }
+    const revision = channelRevision;
+    const resumeJobsRevision = jobsRevision;
+    const queueAtResume = latestQueue;
+    const resume = byId('queue-resume');
+    const restoreFocus = document.activeElement === resume;
+    resuming = true;
+    announce('');
+    renderQueue();
+    const { signal, clear } = requestDeadline(actionTimeoutMessage);
+    try {
+      const queue = await api.request('POST', '/api/jobs/resume', {}, { signal });
+      if (revision === channelRevision) {
+        if (queue.channelId !== channelId || !Object.hasOwn(queue, 'blockReason')
+            || !Array.isArray(queue.jobs) || !queue.jobs.every(isJob)) throw new ApiError(200);
+        const snapshotIsCurrent = resumeJobsRevision === jobsRevision && queueAtResume === latestQueue;
+        jobsRevision += 1;
+        if (snapshotIsCurrent) setQueue(queue);
+        announce('대기열을 재개했습니다.');
+        refreshInBackground();
+      }
+      return queue;
+    } catch (error) {
+      throw await reconcileMutation(error, revision);
+    } finally {
+      clear();
+      if (revision === channelRevision) {
+        resuming = false;
+        renderQueue();
+        if (restoreFocus && queueVisible() && document.activeElement === document.body) {
+          (resume.hidden ? byId('queue') : resume).focus();
+        }
+      }
+    }
+  }
+
+  function fillMetadataForm(metadata) {
+    const editor = byId('editor');
+    const fields = Object.entries(metadataLabels).map(([field, label]) => {
+      const group = element('label', label, field === 'description' || field === 'title' ? 'field wide' : 'field');
+      const control = editor.elements.namedItem(field).cloneNode(true);
+      for (const attribute of ['id', 'aria-describedby', 'aria-invalid']) control.removeAttribute(attribute);
+      const value = metadata[field];
+      if (field === 'categoryId') metadataControls.categoryOptions(control, value, true);
+      else control.value = Array.isArray(value) ? value.join(', ') : value ?? '';
+      group.append(control);
+      return group;
+    });
+    byId('job-metadata').replaceChildren(...fields);
+  }
+
+  function openJobDialog(job, action) {
+    const { label, panel, buttons } = actions.get(action);
+    dialogJob = { id: job.id, action, thumbnailDraft: null, busy: false, selecting: false };
+    byId('job-dialog-title').textContent = action === 'CANCEL' ? '업로드 취소 확인' : label;
+    byId('job-dialog-file').textContent = action === 'CANCEL' ? `${job.queueOrder}번 · ${job.fileName}` : job.fileName;
+    for (const definition of actions.values()) {
+      if (!definition.panel) continue;
+      byId(definition.panel).hidden = definition.panel !== panel;
+      for (const button of definition.buttons) byId(button).hidden = !buttons.includes(button);
+    }
+    if (action === 'EDIT_METADATA') fillMetadataForm(job.metadata);
+    if (action === 'RESOLVE') {
+      byId('job-studio-checked').checked = false;
+      byId('job-video-id').value = '';
+      byId('job-restart-confirmed').checked = false;
+    }
+    if (action === 'RETRY_THUMBNAIL') {
+      dialogJob.thumbnailDraft = { metadata: job.metadata, thumbnail: null };
+      byId('job-thumbnail-file').value = '';
+      renderThumbnailPreview();
+    }
+    showText(byId('job-dialog-error'), '');
+    updateDialogControls();
+    byId('job-dialog').showModal();
+  }
+
+  function closeJobDialog() {
+    if (!dialogJob) return;
+    const { id, action, thumbnailDraft } = dialogJob;
+    if (thumbnailDraft) clearThumbnail(thumbnailDraft);
+    dialogJob = null;
+    byId('job-thumbnail-preview').removeAttribute('src');
+    byId('job-dialog').close();
+    focusJob(id, action);
+  }
+
+  function updateDialogControls() {
+    if (!dialogJob) return;
+    const { busy, selecting, thumbnailDraft } = dialogJob;
+    byId('close-job-dialog').disabled = busy;
+    byId('confirm-job-cancel').disabled = busy;
+    byId('job-metadata').querySelectorAll('input, textarea, select').forEach((control) => { control.disabled = busy; });
+    byId('save-job-metadata').disabled = busy;
+    byId('job-studio-checked').disabled = busy;
+    byId('job-restart-confirmed').disabled = busy;
+    byId('job-video-id').disabled = busy;
+    const studioChecked = byId('job-studio-checked').checked;
+    byId('attach-job-video').disabled = busy || !studioChecked || !byId('job-video-id').value.trim();
+    byId('restart-job').disabled = busy || !studioChecked || !byId('job-restart-confirmed').checked;
+    byId('job-thumbnail-file').disabled = busy;
+    byId('retry-existing-thumbnail').disabled = busy || selecting;
+    byId('retry-new-thumbnail').disabled = busy || selecting || !thumbnailDraft?.thumbnail;
+  }
+
+  async function confirmJobCancel() {
+    const current = dialogJob;
+    if (current?.action !== 'CANCEL' || current.busy) return;
+    current.busy = true;
+    updateDialogControls();
+    try {
+      await refreshQueue();
+    } catch {
+      if (dialogJob === current) {
+        current.busy = false;
+        updateDialogControls();
+        showText(byId('job-dialog-error'), '작업 상태를 확인할 수 없습니다. 다시 시도하세요.');
+        byId('close-job-dialog').focus();
+      }
+      return;
+    }
+    if (dialogJob !== current) return;
+    closeJobDialog();
+    await runDirectAction(current.id, 'CANCEL');
+  }
+
+  async function submitDialogAction(makePayload) {
+    const current = dialogJob;
+    if (!current || current.busy) return;
+    const focused = document.activeElement;
+    current.busy = true;
+    showText(byId('job-dialog-error'), '');
+    updateDialogControls();
+    try {
+      await performJobAction(current.id, current.action, makePayload);
+      if (dialogJob === current) closeJobDialog();
+    } catch (error) {
+      if (dialogJob !== current) return;
+      if (error.code === 'THUMBNAIL_NOT_FOUND' && current.thumbnailDraft) {
+        invalidateThumbnailStage(current.thumbnailDraft);
+        showText(byId('job-dialog-error'), '임시 썸네일이 만료되었습니다. 새 이미지로 다시 시도하세요.');
+        return;
+      }
+      if (error.status === 409 && !jobWithId(current.id)?.actions.includes(current.action)) closeJobDialog();
+      else showText(byId('job-dialog-error'), actionError(error));
+    } finally {
+      if (dialogJob === current) {
+        current.busy = false;
+        updateDialogControls();
+        if (document.activeElement === document.body) focused?.focus();
+      }
+    }
+  }
+
+  function saveMetadata(event) {
+    event.preventDefault();
+    if (dialogJob?.action !== 'EDIT_METADATA' || dialogJob.busy) return;
+    const fields = byId('job-metadata').elements;
+    const metadata = Object.fromEntries(Object.keys(metadataLabels).map((field) => [
+      field, metadataControls.metadataValue(field, fields.namedItem(field).value),
+    ]));
+    const issue = metadataIssue(metadata, app.state.categories);
+    for (const control of fields) {
+      control.removeAttribute('aria-invalid');
+      control.removeAttribute('aria-describedby');
+    }
+    if (issue) {
+      const invalid = fields.namedItem(issue.field);
+      invalid.setAttribute('aria-invalid', 'true');
+      invalid.setAttribute('aria-describedby', 'job-dialog-error');
+      invalid.focus();
+      showText(byId('job-dialog-error'), issue.message);
+      return;
+    }
+    void submitDialogAction(() => ({ metadata }));
+  }
+
+  function renderThumbnailPreview() {
+    const image = byId('job-thumbnail-preview');
+    const preview = dialogJob?.thumbnailDraft?.thumbnail?.previewUrl;
+    if (preview) image.src = preview;
+    else image.removeAttribute('src');
+    image.hidden = !preview;
+    byId('job-thumbnail-placeholder').hidden = Boolean(preview);
+  }
+
+  async function selectThumbnail(event) {
+    const current = dialogJob;
+    if (!current?.thumbnailDraft || current.busy) return;
+    const [file] = event.target.files;
+    event.target.value = '';
+    if (!file) return;
+    clearThumbnail(current.thumbnailDraft);
+    renderThumbnailPreview();
+    const selection = chooseThumbnail(current.thumbnailDraft, file);
+    current.selecting = selection;
+    showText(byId('job-dialog-error'), '');
+    updateDialogControls();
+    try {
+      await selection;
+    } catch (error) {
+      if (dialogJob === current && current.selecting === selection) showText(byId('job-dialog-error'), error.message);
+    } finally {
+      if (dialogJob === current && current.selecting === selection) {
+        current.selecting = false;
+        renderThumbnailPreview();
+        updateDialogControls();
+      }
+    }
+  }
+
+  function initQueue(application, controls) {
+    app = application;
+    metadataControls = controls;
+    document.addEventListener('view-changed', () => {
+      if (queueVisible()) {
+        if (!refreshing && !pendingRefresh) refreshInBackground();
+      } else clearTimeout(pollTimer);
+    });
+    document.addEventListener('channel-changed', ({ detail }) => onChannelChanged(detail));
+    document.addEventListener('jobs-changed', () => {
+      jobsRevision += 1;
+      refreshInBackground();
+    });
+    window.addEventListener('focus', () => { if (queueVisible()) refreshInBackground(); });
+    document.addEventListener('visibilitychange', () => {
+      if (queueVisible()) refreshInBackground();
+      else clearTimeout(pollTimer);
+    });
+    byId('queue-login').addEventListener('click', () => byId('login').click());
+    byId('queue-resume').addEventListener('click', async () => {
+      const revision = channelRevision;
+      try {
+        await resumeQueue();
+      } catch (error) {
+        if (revision === channelRevision && error.name !== 'TimeoutError' && !(error instanceof UnknownQueueOutcome)) {
+          announce(actionError(error), true);
+        }
+      }
+    });
+    byId('close-job-dialog').addEventListener('click', closeJobDialog);
+    byId('confirm-job-cancel').addEventListener('click', confirmJobCancel);
+    byId('job-dialog').addEventListener('cancel', (event) => {
+      event.preventDefault();
+      if (!dialogJob?.busy) closeJobDialog();
+    });
+    byId('job-metadata').addEventListener('submit', saveMetadata);
+    document.addEventListener('categories-changed', () => {
+      if (dialogJob?.action !== 'EDIT_METADATA') return;
+      const select = byId('job-metadata').elements.namedItem('categoryId');
+      metadataControls.categoryOptions(select, select.value, true);
+    });
+    for (const id of ['job-studio-checked', 'job-video-id', 'job-restart-confirmed']) {
+      byId(id).addEventListener('input', updateDialogControls);
+    }
+    byId('attach-job-video').addEventListener('click', () => {
+      const videoId = byId('job-video-id').value.trim();
+      if (!/^[a-zA-Z0-9_-]{11}$/.test(videoId)) {
+        showText(byId('job-dialog-error'), 'YouTube 영상 ID 11자를 입력하세요.');
+        byId('job-video-id').focus();
+        return;
+      }
+      void submitDialogAction(() => ({ action: 'ATTACH_VIDEO', videoId }));
+    });
+    byId('restart-job').addEventListener('click', () => {
+      void submitDialogAction(() => ({ action: 'RESTART_UPLOAD', confirmed: true }));
+    });
+    byId('job-thumbnail-file').addEventListener('change', selectThumbnail);
+    byId('retry-existing-thumbnail').addEventListener('click', () => { void submitDialogAction(() => ({})); });
+    byId('retry-new-thumbnail').addEventListener('click', () => {
+      const { thumbnailDraft } = dialogJob;
+      void submitDialogAction(async (signal) => ({ thumbnailId: await stageThumbnail(thumbnailDraft, channelId, { signal }) }));
+    });
+  }
+  return { initQueue };
+})();
+
+
+const byId = (id) => document.getElementById(id);
+const loginDialog = byId('login-dialog');
+const disconnectDialog = byId('disconnect-dialog');
+const accountButton = byId('login');
+const startButton = byId('start-login');
+const cancelLoginButton = byId('cancel-login');
+const fallbackLink = byId('login-fallback');
+const loginFeedback = byId('login-feedback');
+const disconnectButton = byId('show-disconnect');
+const confirmDisconnectButton = byId('confirm-disconnect');
+const cancelDisconnectButton = byId('cancel-disconnect');
+const messages = {
+  DISCONNECTED: 'YouTube 채널을 연결하면 영상 업로드를 시작할 수 있습니다.',
+  REAUTH_REQUIRED: '연결된 채널을 계속 사용하려면 Google에 다시 로그인하세요.',
+  CHANNEL_MISMATCH: '기존에 연결한 채널로 다시 로그인하세요.',
+  DISCONNECTING: '이 PC에 저장된 채널 데이터를 삭제하고 있습니다.',
+};
+
+const oauthMessages = new Map([
+  ['connected', '예제 로그인 절차가 완료되었습니다.'],
+  ['mismatch', '선택한 계정의 채널이 기존 채널과 다릅니다.'],
+  ['canceled', '예제 로그인이 취소되었습니다.'],
+  ['failed', '예제 로그인에 실패했습니다. 다시 시도하세요.'],
+]);
+
+let loginAttempt = null;
+let disconnectPending = false;
+let disconnectCheck;
+let channelRevision = 0;
+let appliedChannelRevision = 0;
+
+const app = {
+  state: {
+    channel: null,
+    view: 'prepare',
+    folder: null,
+    folderReady: false,
+    drafts: [],
+    selectedKeys: new Set(),
+    activeKey: null,
+    categories: null,
+  },
+  refreshChannel,
+  showView,
+};
+
+const folderInput = byId('folder');
+const folderStatus = byId('folder-status');
+const scanButton = byId('scan-folder');
+const pickerButton = byId('choose-folder');
+const folderBrowser = byId('folder-browser');
+const browserPath = byId('folder-browser-path');
+const browserParent = byId('folder-browser-parent');
+const browserList = byId('folder-browser-list');
+const browserStatus = byId('folder-browser-status');
+const browserRetry = byId('folder-browser-retry');
+const browserSelect = byId('folder-browser-select');
+const editor = byId('editor');
+const thumbnailInput = byId('thumb-file');
+const thumbnailClear = byId('thumb-clear');
+const thumbnailPreview = byId('thumb-preview');
+const thumbnailMessage = byId('thumb-message');
+const thumbnailErrors = new WeakMap();
+const filesList = byId('files');
+const selectAll = byId('all');
+const bulkButton = byId('bulk');
+const bulkDialog = byId('bulk-dialog');
+const bulkForm = byId('bulk-form');
+const bulkFields = [
+  ['privacy', '공개 범위'],
+  ['madeForKids', '아동용 여부'],
+  ['categoryId', '카테고리'],
+  ['defaultAudioLanguage', '영상 언어'],
+  ['description', '설명'],
+  ['tags', '태그'],
+];
+const sortNames = new Intl.Collator('ko', { numeric: true });
+const rows = new Map();
+const draftsByKey = new Map();
+const unsavedKeys = new Set();
+let folderPending = false;
+let folderFailed = false;
+let folderRevision = 0;
+let browsedFolder = null;
+let folderListRequest = null;
+let categoryChannelId = null;
+let categoryRequest = null;
+
+function showMessage(element, message) {
+  element.textContent = message;
+  element.hidden = !message;
+}
+
+function apiMessage(error, fallback) {
+  return error instanceof ApiError ? error.message : fallback;
+}
+
+function canStartLogin(status) {
+  return status === 'DISCONNECTED' || status === 'REAUTH_REQUIRED' || status === 'CHANNEL_MISMATCH';
+}
+
+function canDisconnect(status) {
+  return status === 'CONNECTED' || status === 'REAUTH_REQUIRED' || status === 'CHANNEL_MISMATCH';
+}
+
+function renderAccount() {
+  const channel = app.state.channel;
+  const status = channel?.status;
+  const channelId = channel?.channelId ?? '';
+  const channelName = channel?.channelName ?? '';
+  const disconnecting = disconnectPending || status === 'DISCONNECTING';
+
+  const fallbackName = channel ? '채널 연결 전' : '채널 확인 중';
+  byId('channel-name').textContent = channelName || (disconnecting ? '채널 연결 해제 중' : fallbackName);
+  showMessage(byId('channel-id'), channelId);
+  showMessage(byId('connection'), messages[status] ?? '');
+  accountButton.textContent = status === 'CONNECTED' ? '계정 관리' : '예제 로그인';
+  if (status === 'REAUTH_REQUIRED' || status === 'CHANNEL_MISMATCH') {
+    accountButton.textContent = 'Google 다시 로그인';
+  }
+  accountButton.disabled = !channel || disconnecting;
+
+  byId('account-channel').hidden = !channelId;
+  byId('account-channel-name').textContent = channelName;
+  byId('account-channel-id').textContent = channelId;
+  byId('account-description').textContent = status === 'CONNECTED'
+    ? '이 예제 채널에서 업로드 과정을 시뮬레이션합니다.'
+    : messages[status === 'DISCONNECTED' ? '' : status] ?? '여행 기록실 예제 채널을 연결해 업로드 순서와 진행 상황을 확인하세요.';
+  byId('account-scopes').hidden = true;
+  startButton.hidden = !canStartLogin(status);
+  startButton.disabled = !canStartLogin(status) || disconnecting || Boolean(loginAttempt);
+  cancelLoginButton.hidden = !canStartLogin(status) || !loginAttempt?.canCancel;
+  cancelLoginButton.disabled = disconnecting || Boolean(loginAttempt?.canceling);
+  disconnectButton.hidden = !canDisconnect(status);
+  disconnectButton.disabled = !canDisconnect(status) || disconnecting || Boolean(loginAttempt);
+  confirmDisconnectButton.disabled = !canDisconnect(status) || disconnecting;
+  cancelDisconnectButton.disabled = disconnectPending;
+
+  const fallbackUrl = loginAttempt?.fallbackUrl;
+  fallbackLink.hidden = !fallbackUrl;
+  if (fallbackUrl) fallbackLink.href = fallbackUrl;
+  else fallbackLink.removeAttribute('href');
+}
+
+function scheduleDisconnectCheck() {
+  clearTimeout(disconnectCheck);
+  if (app.state.channel?.status === 'DISCONNECTING') {
+    disconnectCheck = setTimeout(checkChannel, 1_000);
+  }
+}
+
+function setChannel(channel) {
+  const previous = app.state.channel;
+  app.state.channel = channel;
+  if (previous?.channelId !== channel.channelId || previous?.status !== channel.status) {
+    for (const { draft } of draftsByKey.values()) invalidateThumbnailStage(draft);
+  }
+  renderAccount();
+  if (channel.status === 'CONNECTED' && previous?.status !== 'CONNECTED' && loginDialog.open) {
+    loginDialog.close();
+  }
+  scheduleDisconnectCheck();
+  if (previous?.status !== channel.status || previous.channelId !== channel.channelId
+      || previous.channelName !== channel.channelName) {
+    document.dispatchEvent(new CustomEvent('channel-changed', { detail: channel }));
+  }
+}
+
+async function refreshChannel({ signal } = {}) {
+  const revision = ++channelRevision;
+  try {
+    const channel = await api.request('GET', '/api/channel', undefined, { signal });
+    if (revision > appliedChannelRevision) {
+      appliedChannelRevision = revision;
+      showMessage(byId('channel-error'), '');
+      setChannel(channel);
+    }
+    return app.state.channel ?? channel;
+  } catch (error) {
+    if (revision === channelRevision) {
+      showMessage(byId('channel-error'), apiMessage(error, '채널 상태를 확인할 수 없습니다.'));
+      scheduleDisconnectCheck();
+    }
+    throw error;
+  }
+}
+
+function checkChannel() {
+  return refreshChannel().catch(() => undefined);
+}
+
+function showView(view, record = true) {
+  if (view === app.state.view) return;
+  const showQueue = view === 'queue';
+  if (record) {
+    const url = new URL(location.href);
+    url.hash = showQueue ? 'uploads' : '';
+    history.pushState(null, '', url);
+  }
+  byId('prepare-steps').hidden = showQueue;
+  app.state.view = showQueue ? 'queue' : 'prepare';
+  byId('edit-view').hidden = showQueue;
+  byId('queue-view').hidden = !showQueue;
+  byId('prepare').setAttribute('aria-pressed', String(!showQueue));
+  byId('queue').setAttribute('aria-pressed', String(showQueue));
+  document.dispatchEvent(new CustomEvent('view-changed', { detail: app.state.view }));
+}
+
+function activeDraft() {
+  return app.state.drafts.find((draft) => draft.key === app.state.activeKey);
+}
+
+function showFolderStatus(message, error = false) {
+  folderStatus.classList.toggle('error', error);
+  showMessage(folderStatus, message);
+}
+
+function updateFolderButtons() {
+  if (!scanButton.dataset.pending) scanButton.disabled = !folderInput.value.trim();
+  const { folder } = app.state;
+  app.state.folderReady = !folderPending && !folderFailed && folderInput.value.trim() === folder;
+  byId('loaded-batch').hidden = !folder;
+  byId('loaded-folder').textContent = folder ? `목록의 폴더 · ${folder}` : '';
+  byId('restore-folder').hidden = folderPending || app.state.folderReady;
+  updateReview();
+}
+
+function rememberDraft(draft) {
+  const selected = app.state.selectedKeys.has(draft.key);
+  draftsByKey.get(draft.key).selected = selected;
+  if (saveDraft(draft, selected)) unsavedKeys.delete(draft.key);
+  else unsavedKeys.add(draft.key);
+  byId('draft-storage').hidden = unsavedKeys.size > 0;
+  showMessage(byId('draft-storage-error'), unsavedKeys.size
+    ? '탭에 저장할 수 없습니다. 새로고침하거나 탭을 닫으면 일부 편집 내용이 사라집니다.' : '');
+}
+
+function loadFolderResult({ folder, files }) {
+  const { drafts, activeKey } = app.state;
+  const sortedFiles = [...files].sort((first, second) => sortNames.compare(fileName(first), fileName(second)));
+  const entries = sortedFiles.map((file) => {
+    const key = draftKey(file);
+    if (!draftsByKey.has(key)) draftsByKey.set(key, readDraft(file));
+    return draftsByKey.get(key);
+  });
+  const nextDrafts = entries.map(({ draft }) => draft);
+  const nextKeys = new Set(nextDrafts.map(({ key }) => key));
+  for (const draft of drafts) {
+    if (nextKeys.has(draft.key)) continue;
+    if (app.state.folder === folder) {
+      clearThumbnail(draft);
+      draftsByKey.delete(draft.key);
+      unsavedKeys.delete(draft.key);
+    } else invalidateThumbnailStage(draft);
+  }
+  app.state.drafts = nextDrafts;
+  app.state.selectedKeys = new Set(entries.filter(({ selected }) => selected).map(({ draft }) => draft.key));
+  app.state.activeKey = nextDrafts.some(({ key }) => key === activeKey) ? activeKey : nextDrafts[0]?.key ?? null;
+  app.state.folder = folder;
+  folderFailed = false;
+  folderInput.value = folder;
+  if (bulkDialog.open) bulkDialog.close();
+  renderFiles();
+  renderEditor();
+}
+
+async function requestFolder(button, path, body, pendingMessage) {
+  if (button.disabled) return;
+  const revision = ++folderRevision;
+  folderPending = true;
+  button.dataset.pending = 'true';
+  button.disabled = true;
+  updateFolderButtons();
+  showFolderStatus(pendingMessage);
+  try {
+    const result = await api.request('POST', path, body);
+    if (revision !== folderRevision) return;
+    if (result.status === 'CANCELED') {
+      showFolderStatus('폴더 선택을 취소했습니다.');
+      return;
+    }
+    if (typeof result.folder !== 'string' || !Array.isArray(result.files)) {
+      throw new Error('잘못된 폴더 조회 응답입니다.');
+    }
+    loadFolderResult(result);
+    showFolderStatus(`${result.files.length}개 영상 파일을 불러왔습니다.`);
+  } catch (error) {
+    if (revision !== folderRevision) return;
+    if (path === '/api/files/pick-folder' && error instanceof ApiError && error.code === 'PICKER_UNAVAILABLE') {
+      openFolderBrowser();
+      return;
+    }
+    folderFailed = true;
+    showFolderStatus(apiMessage(error, '영상 폴더를 불러올 수 없습니다.'), true);
+  } finally {
+    if (revision === folderRevision) folderPending = false;
+    delete button.dataset.pending;
+    button.disabled = false;
+    updateFolderButtons();
+  }
+}
+
+function scanFolder(button, folder) {
+  return requestFolder(button, '/api/files/scan', { folder }, '영상 폴더를 조회하는 중입니다.');
+}
+
+function setFolderBrowserBusy(busy) {
+  browserList.inert = busy;
+  browserParent.disabled = busy || browsedFolder?.parent == null;
+  browserSelect.disabled = busy || !browsedFolder;
+}
+
+async function browseFolders(folder) {
+  folderListRequest?.abort();
+  const request = new AbortController();
+  folderListRequest = request;
+  setFolderBrowserBusy(true);
+  browserRetry.hidden = true;
+  browserStatus.classList.remove('error');
+  showMessage(browserStatus, '폴더 목록을 불러오는 중입니다.');
+  try {
+    const query = folder === undefined ? '' : `?folder=${encodeURIComponent(folder)}`;
+    const result = await api.request('GET', `/api/files/folders${query}`, undefined, {
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
+    });
+    if (folderListRequest !== request) return;
+    if (typeof result.folder !== 'string' || !(result.parent === null || typeof result.parent === 'string')
+        || !Array.isArray(result.directories)
+        || result.directories.some((entry) => typeof entry?.name !== 'string' || typeof entry.path !== 'string')) {
+      throw new Error('잘못된 폴더 목록 응답입니다.');
+    }
+
+    browsedFolder = result;
+    browserPath.textContent = result.folder;
+    browserList.replaceChildren(...result.directories.map(({ name, path }) => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.className = 'btn';
+      button.type = 'button';
+      button.textContent = name;
+      button.addEventListener('click', () => void browseFolders(path));
+      item.append(button);
+      return item;
+    }));
+    showMessage(browserStatus, result.directories.length ? '' : '하위 폴더가 없습니다.');
+  } catch (error) {
+    if (folderListRequest !== request) return;
+    browserStatus.classList.add('error');
+    showMessage(browserStatus, apiMessage(error, '폴더 목록을 불러올 수 없습니다.'));
+    browserRetry.onclick = () => void browseFolders(folder);
+    browserRetry.hidden = false;
+  } finally {
+    if (folderListRequest === request) {
+      folderListRequest = null;
+      setFolderBrowserBusy(false);
+      if (!folderBrowser.contains(document.activeElement)) {
+        (browserRetry.hidden ? browserPath : browserRetry).focus();
+      }
+    }
+  }
+}
+
+function openFolderBrowser() {
+  browsedFolder = null;
+  browserPath.textContent = '';
+  browserList.replaceChildren();
+  showFolderStatus('');
+  folderBrowser.showModal();
+  void browseFolders();
+}
+
+function closeFolderBrowser() {
+  folderListRequest?.abort();
+  folderListRequest = null;
+  folderBrowser.close();
+}
+
+function cancelFolderBrowser() {
+  closeFolderBrowser();
+  pickerButton.focus();
+  showFolderStatus('폴더 선택을 취소했습니다.');
+}
+
+function byteLabel(size) {
+  if (size >= 1024 ** 3) return `${(size / 1024 ** 3).toFixed(2)} GiB`;
+  if (size >= 1024 ** 2) return `${(size / 1024 ** 2).toFixed(1)} MiB`;
+  if (size >= 1024) return `${(size / 1024).toFixed(1)} KiB`;
+  return `${size} B`;
+}
+
+function renderFiles() {
+  rows.clear();
+  filesList.replaceChildren();
+  byId('file-tools').hidden = app.state.drafts.length === 0;
+  if (app.state.drafts.length === 0) {
+    const empty = document.createElement('p');
+    empty.className = 'pad muted';
+    empty.textContent = app.state.folder === null
+      ? '영상 폴더를 조회하면 파일이 여기에 표시됩니다.'
+      : '이 폴더에 영상 파일이 없습니다.';
+    filesList.append(empty);
+  }
+  for (const draft of app.state.drafts) {
+    const name = fileName(draft.file);
+    const row = document.createElement('div');
+    row.className = 'file-row';
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.setAttribute('aria-label', `${name} 선택`);
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) app.state.selectedKeys.add(draft.key);
+      else app.state.selectedKeys.delete(draft.key);
+      rememberDraft(draft);
+      renderFileStates();
+    });
+    const button = document.createElement('button');
+    button.className = 'file-button';
+    button.type = 'button';
+    button.addEventListener('click', () => {
+      app.state.activeKey = draft.key;
+      renderEditor();
+      if (matchMedia('(max-width: 730px)').matches) {
+        const heading = byId('editor-title');
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+      }
+    });
+    const filename = document.createElement('strong');
+    filename.textContent = name;
+    const size = document.createElement('small');
+    size.textContent = byteLabel(draft.file.size);
+    button.append(filename, size);
+    const readiness = document.createElement('span');
+    readiness.className = 'readiness';
+    row.append(checkbox, button, readiness);
+    filesList.append(row);
+    rows.set(draft.key, { row, checkbox, button, readiness });
+  }
+}
+
+function showReadiness(badge, issue) {
+  badge.textContent = issue ? '입력 필요' : '준비됨';
+  badge.classList.toggle('incomplete', Boolean(issue));
+}
+
+function renderFileStates() {
+  const { drafts, selectedKeys, activeKey, categories } = app.state;
+  let ready = 0;
+  for (const draft of drafts) {
+    const { key, metadata } = draft;
+    const { row, checkbox, button, readiness } = rows.get(key);
+    const issue = metadataIssue(metadata, categories) ?? thumbnailIssue(draft);
+    const active = key === activeKey;
+    row.classList.toggle('active', active);
+    if (active) button.setAttribute('aria-current', 'true');
+    else button.removeAttribute('aria-current');
+    checkbox.checked = selectedKeys.has(key);
+    if (checkbox.checked && !issue) ready += 1;
+    showReadiness(readiness, issue);
+  }
+  const count = selectedKeys.size;
+  selectAll.checked = count > 0 && count === drafts.length;
+  selectAll.indeterminate = count > 0 && count < drafts.length;
+  bulkButton.disabled = count === 0;
+  byId('selection').textContent = `선택한 영상 ${count}개 · 준비됨 ${ready}개`;
+  updateReview();
+}
+
+function editReviewedDraft(key, field) {
+  if (!app.state.drafts.some((draft) => draft.key === key)) return;
+  app.state.activeKey = key;
+  showView('prepare');
+  renderEditor();
+  const control = field === 'thumbnailId' ? thumbnailInput
+    : field === 'file' || field?.startsWith('file.') ? scanButton
+      : editor.elements.namedItem(field?.replace(/^metadata\./, '') ?? '');
+  (control ?? byId('draft-title')).focus();
+}
+
+function categoryOptions(select, categoryId, showSaved = false) {
+  select.replaceChildren(new Option('선택 안 함', ''));
+  for (const { id, label } of app.state.categories ?? []) {
+    const option = new Option(label, id);
+    option.selected = id === categoryId;
+    select.add(option);
+  }
+  if (showSaved && categoryId && select.value !== categoryId) {
+    const label = app.state.categories === null
+      ? `카테고리 ${categoryId}`
+      : `카테고리 ${categoryId} (목록에 없음)`;
+    const savedOption = new Option(label, categoryId, false, true);
+    savedOption.disabled = true;
+    select.add(savedOption);
+  }
+}
+
+function renderCategories() {
+  categoryOptions(byId('draft-category'), activeDraft()?.metadata.categoryId, true);
+  if (bulkDialog.open) {
+    const bulkCategory = bulkForm.elements.namedItem('categoryId');
+    const previousValue = bulkCategory.value;
+    categoryOptions(bulkCategory, previousValue);
+    if (previousValue !== bulkCategory.value) {
+      bulkForm.elements.namedItem('apply-categoryId').checked = false;
+    }
+  }
+}
+
+async function requestCategories() {
+  if (!categoryChannelId || categoryRequest) return;
+  const controller = new AbortController();
+  categoryRequest = controller;
+  const status = byId('category-status');
+  const retry = byId('retry-categories');
+  retry.hidden = true;
+  showMessage(status, '카테고리를 불러오는 중입니다.');
+  try {
+    const { categories } = await api.request('GET', '/api/categories', undefined, { signal: controller.signal });
+    if (categoryRequest !== controller) return;
+    if (!Array.isArray(categories)) throw new Error('잘못된 카테고리 조회 응답입니다.');
+    app.state.categories = categories;
+    renderCategories();
+    document.dispatchEvent(new Event('categories-changed'));
+    renderDraftValidation(activeDraft());
+    showMessage(status, '');
+  } catch (error) {
+    if (categoryRequest !== controller) return;
+    showMessage(status, apiMessage(error, '카테고리를 불러올 수 없습니다.'));
+    retry.hidden = false;
+  } finally {
+    if (categoryRequest === controller) categoryRequest = null;
+  }
+}
+
+function updateCategoryChannel() {
+  const channel = app.state.channel;
+  const channelId = channel?.status === 'CONNECTED' ? channel.channelId : null;
+  if (channelId === categoryChannelId) return;
+  categoryChannelId = channelId;
+  categoryRequest?.abort();
+  categoryRequest = null;
+  app.state.categories = null;
+  renderCategories();
+  renderDraftValidation(activeDraft());
+  showMessage(byId('category-status'), '');
+  byId('retry-categories').hidden = true;
+  void requestCategories();
+}
+
+function metadataValue(field, value) {
+  switch (field) {
+    case 'madeForKids':
+    case 'containsSyntheticMedia':
+      return value === '' ? null : value === 'true';
+    case 'categoryId':
+    case 'defaultAudioLanguage':
+      return value || null;
+    case 'tags':
+      return value.split(',').map((tag) => tag.trim()).filter(Boolean);
+    default:
+      return value;
+  }
+}
+
+function updateDraftMetadata(draft, field, value) {
+  const previous = draft.metadata[field];
+  if (Array.isArray(value)) {
+    if (previous.length === value.length && previous.every((tag, index) => tag === value[index])) return;
+  } else if (previous === value) {
+    return;
+  }
+  draft.metadata[field] = value;
+  rememberDraft(draft);
+  invalidateThumbnailStage(draft);
+  if (field === 'categoryId') thumbnailErrors.delete(draft);
+}
+
+function renderThumbnail(draft) {
+  const thumbnail = draft?.thumbnail;
+  const pending = thumbnailPending(draft);
+  if (thumbnail) {
+    if (thumbnailPreview.getAttribute('src') !== thumbnail.previewUrl) thumbnailPreview.src = thumbnail.previewUrl;
+  } else {
+    thumbnailPreview.removeAttribute('src');
+  }
+  thumbnailPreview.hidden = !thumbnail;
+  byId('thumb-placeholder').hidden = Boolean(thumbnail);
+  thumbnailClear.hidden = !thumbnail && !pending;
+  showMessage(byId('thumb-name'), thumbnail?.file.name);
+  const message = thumbnailErrors.get(draft) ?? (draft && thumbnailIssue(draft)?.message);
+  thumbnailMessage.classList.toggle('error', Boolean(message) && !pending);
+  thumbnailInput.setAttribute('aria-invalid', String(Boolean(message) && !pending));
+  showMessage(thumbnailMessage, message);
+}
+
+function renderEditor() {
+  const draft = activeDraft();
+  editor.hidden = !draft;
+  byId('editor-empty').hidden = Boolean(draft);
+  byId('readiness').hidden = !draft;
+  byId('back-to-files').hidden = !draft;
+  byId('current').textContent = draft ? `${fileName(draft.file)} · ${byteLabel(draft.file.size)}` : '';
+  if (draft) {
+    renderCategories();
+    for (const [field, value] of Object.entries(draft.metadata)) {
+      editor.elements.namedItem(field).value = Array.isArray(value) ? value.join(', ') : value ?? '';
+    }
+  }
+  renderDraftValidation(draft);
+}
+
+function renderDraftValidation(draft) {
+  if (draft) {
+    const { metadata } = draft;
+    const issue = metadataIssue(metadata, app.state.categories);
+    byId('title-count').textContent = `${titleLength(metadata.title)} / 100자`;
+    byId('desc-count').textContent = `${descriptionBytes(metadata.description).toLocaleString('ko')} / 5,000바이트`;
+    const descriptions = { title: 'title-count', description: 'desc-count', categoryId: 'category-status' };
+    for (const field of Object.keys(metadata)) {
+      const control = editor.elements.namedItem(field);
+      const invalid = issue?.field === field;
+      if (invalid) control.setAttribute('aria-invalid', 'true');
+      else control.removeAttribute('aria-invalid');
+      const describedBy = [descriptions[field], invalid && 'draft-error'].filter(Boolean).join(' ');
+      if (describedBy) control.setAttribute('aria-describedby', describedBy);
+      else control.removeAttribute('aria-describedby');
+    }
+    showMessage(byId('draft-error'), issue?.message);
+    showReadiness(byId('readiness'), issue ?? thumbnailIssue(draft));
+  }
+  renderThumbnail(draft);
+  renderFileStates();
+}
+
+function openBulk() {
+  const draft = activeDraft();
+  const body = byId('bulk-body');
+  body.replaceChildren();
+  byId('bulk-note').textContent = `선택한 ${app.state.selectedKeys.size}개 영상에 체크한 항목을 적용합니다.`;
+  showMessage(byId('bulk-error'), '');
+  for (const [field, label] of bulkFields) {
+    const group = document.createElement('div');
+    group.className = field === 'description' || field === 'tags' ? 'field wide' : 'field';
+    const flagLabel = document.createElement('label');
+    const flag = document.createElement('input');
+    flag.type = 'checkbox';
+    flag.name = `apply-${field}`;
+    flagLabel.append(flag, ` ${label} 적용`);
+    const source = editor.elements.namedItem(field);
+    const control = source.cloneNode(true);
+    for (const attribute of ['id', 'required', 'aria-describedby', 'aria-invalid']) {
+      control.removeAttribute(attribute);
+    }
+    control.setAttribute('aria-label', `공통 ${label}`);
+    const value = draft.metadata[field];
+    if (field === 'categoryId') categoryOptions(control, value);
+    else control.value = Array.isArray(value) ? value.join(', ') : value ?? '';
+    group.append(flagLabel, control);
+    body.append(group);
+  }
+  bulkDialog.showModal();
+}
+
+function applyBulk(event) {
+  event.preventDefault();
+  const data = new FormData(bulkForm);
+  const updates = bulkFields
+    .filter(([field]) => data.has(`apply-${field}`))
+    .map(([field]) => [field, metadataValue(field, data.get(field))]);
+  if (updates.length === 0) {
+    showMessage(byId('bulk-error'), '적용할 항목을 하나 이상 체크하세요.');
+    return;
+  }
+  const { drafts, selectedKeys } = app.state;
+  for (const draft of drafts) {
+    if (!selectedKeys.has(draft.key)) continue;
+    for (const [field, value] of updates) {
+      updateDraftMetadata(draft, field, Array.isArray(value) ? [...value] : value);
+    }
+  }
+  renderEditor();
+  bulkDialog.close();
+  showMessage(byId('status'), `${selectedKeys.size}개 영상에 공통 설정을 적용했습니다.`);
+}
+
+function startLogin() {
+  connected = true;
+  saveDemo();
+  setChannel(channel);
+}
+
+async function disconnect() {
+  if (confirmDisconnectButton.disabled) return;
+  disconnectPending = true;
+  showMessage(byId('disconnect-error'), '');
+  renderAccount();
+
+  try {
+    const channel = await api.request('POST', '/api/auth/disconnect', {});
+    appliedChannelRevision = ++channelRevision;
+    showMessage(byId('channel-error'), '');
+    setChannel(channel);
+    disconnectDialog.close();
+  } catch (error) {
+    showMessage(byId('disconnect-error'), apiMessage(error, '채널 연결을 해제할 수 없습니다.'));
+    void checkChannel();
+  } finally {
+    disconnectPending = false;
+    renderAccount();
+    if (disconnectDialog.open) confirmDisconnectButton.focus();
+  }
+}
+
+accountButton.addEventListener('click', () => loginDialog.showModal());
+byId('close-login').addEventListener('click', () => loginDialog.close());
+startButton.addEventListener('click', startLogin);
+
+disconnectButton.addEventListener('click', () => {
+  showMessage(byId('disconnect-error'), '');
+  loginDialog.close();
+  disconnectDialog.showModal();
+});
+confirmDisconnectButton.addEventListener('click', disconnect);
+cancelDisconnectButton.addEventListener('click', () => disconnectDialog.close());
+disconnectDialog.addEventListener('cancel', (event) => {
+  if (disconnectPending) event.preventDefault();
+});
+
+byId('prepare').addEventListener('click', () => showView('prepare'));
+byId('queue').addEventListener('click', () => showView('queue'));
+byId('back-to-files').addEventListener('click', () => rows.get(app.state.activeKey)?.button.focus());
+window.addEventListener('popstate', () => {
+  const view = location.hash === '#uploads' ? 'queue' : 'prepare';
+  if (view === app.state.view) return;
+  const dialog = document.querySelector('dialog[open]');
+  if (dialog) {
+    if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+    if (dialog.open) {
+      // A submission in progress has vetoed closing its dialog.
+      const url = new URL(location.href);
+      url.hash = app.state.view === 'queue' ? 'uploads' : '';
+      history.pushState(null, '', url);
+      return;
+    }
+  }
+  showView(view, false);
+});
+
+byId('folder-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const folder = folderInput.value.trim();
+  if (folder) void scanFolder(scanButton, folder);
+});
+folderInput.addEventListener('input', () => {
+  if (folderPending) {
+    folderRevision++;
+    folderPending = false;
+  }
+  showFolderStatus('');
+  updateFolderButtons();
+});
+byId('restore-folder').addEventListener('click', () => {
+  folderInput.value = app.state.folder;
+  folderFailed = false;
+  showFolderStatus('이전 목록으로 돌아왔습니다.');
+  updateFolderButtons();
+  folderInput.focus();
+});
+window.addEventListener('beforeunload', (event) => {
+  if (unsavedKeys.size || [...draftsByKey.values()].some(({ draft }) => draft.thumbnail || thumbnailPending(draft))) {
+    event.preventDefault();
+  }
+});
+pickerButton.addEventListener('click', () => {
+  void requestFolder(pickerButton, '/api/files/pick-folder', {}, 'Windows 폴더 선택 창을 열고 있습니다.');
+});
+browserParent.addEventListener('click', () => void browseFolders(browsedFolder.parent));
+browserSelect.addEventListener('click', () => {
+  const { folder } = browsedFolder;
+  closeFolderBrowser();
+  void scanFolder(pickerButton, folder);
+});
+byId('folder-browser-cancel').addEventListener('click', cancelFolderBrowser);
+folderBrowser.addEventListener('cancel', (event) => {
+  event.preventDefault();
+  cancelFolderBrowser();
+});
+selectAll.addEventListener('change', () => {
+  const { drafts } = app.state;
+  app.state.selectedKeys = new Set(selectAll.checked ? drafts.map(({ key }) => key) : []);
+  for (const draft of drafts) rememberDraft(draft);
+  renderFileStates();
+});
+editor.addEventListener('submit', (event) => event.preventDefault());
+editor.addEventListener('input', ({ target }) => {
+  const draft = activeDraft();
+  if (!draft || !Object.hasOwn(draft.metadata, target.name)) return;
+  updateDraftMetadata(draft, target.name, metadataValue(target.name, target.value));
+  renderDraftValidation(draft);
+});
+thumbnailInput.addEventListener('change', async () => {
+  const draft = activeDraft();
+  const [file] = thumbnailInput.files;
+  thumbnailInput.value = '';
+  if (!draft || !file) return;
+  thumbnailErrors.delete(draft);
+  const selection = chooseThumbnail(draft, file);
+  renderDraftValidation(draft);
+  try {
+    await selection;
+  } catch (error) {
+    thumbnailErrors.set(draft, error.message);
+  }
+  renderDraftValidation(activeDraft());
+});
+thumbnailClear.addEventListener('click', () => {
+  const draft = activeDraft();
+  if (!draft) return;
+  clearThumbnail(draft);
+  thumbnailErrors.delete(draft);
+  renderDraftValidation(draft);
+});
+bulkButton.addEventListener('click', openBulk);
+byId('close-bulk').addEventListener('click', () => bulkDialog.close());
+bulkForm.addEventListener('submit', applyBulk);
+byId('retry-categories').addEventListener('click', requestCategories);
+document.addEventListener('channel-changed', updateCategoryChannel);
+
+window.addEventListener('focus', () => {
+  if (app.state.view !== 'queue') void checkChannel();
+});
+initReview(app, editReviewedDraft);
+initQueue(app, { categoryOptions, metadataValue });
+renderFiles();
+renderEditor();
+updateFolderButtons();
+pickerButton.disabled = false;
+renderAccount();
+byId('load-samples').addEventListener('click', () => void scanFolder(byId('load-samples'), demoFolder));
+loadFolderResult({ folder: demoFolder, files: samples });
+updateFolderButtons();
+if (location.hash === '#uploads') showView('queue', false);
+else void checkChannel();
+</script>
+</body>
+</html>

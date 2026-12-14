@@ -53,6 +53,24 @@ const remove = (page) => page.getByRole('button', { name: '썸네일 삭제' });
 const message = (page) => page.locator('#thumb-message');
 const choose = (page, file) => input(page).setInputFiles(file, { timeout: 2_000 });
 
+test('keeps thumbnails across folders and warns before reload', async ({ page, context, baseURL }) => {
+  const settings = {};
+  await openApp({ page, context, baseURL }, settings);
+  await choose(page, await imageFixture(page, '유지.png', 'image/png'));
+  await expect(preview(page)).toBeVisible();
+  const willWarn = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+  expect(await willWarn()).toBe(true);
+  await page.route('**/api/files/scan', (route) => route.fulfill({ json: { folder: '/other', files: [] } }));
+  await page.locator('#scan-folder').click();
+  await expect(preview(page)).toBeHidden();
+  await page.unroute('**/api/files/scan');
+  await page.locator('#folder').fill(folder);
+  await page.locator('#scan-folder').click();
+  await expect(preview(page)).toBeVisible();
+  await remove(page).click();
+  expect(await willWarn()).toBe(false);
+});
+
 test('keeps distinct previews and removes one', async ({ page, context, baseURL }) => {
   await openApp({ page, context, baseURL });
   await choose(page, await imageFixture(page, '첫 번째.png', 'image/png'));

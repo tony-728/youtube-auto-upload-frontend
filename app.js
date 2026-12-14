@@ -1,5 +1,5 @@
 import { api, ApiError } from './api.js';
-import { descriptionBytes, draftKey, fileName, metadataIssue, newDraft, titleLength } from './drafts.js';
+import { descriptionBytes, draftKey, fileName, metadataIssue, readDraft, saveDraft, titleLength } from './drafts.js';
 import { chooseThumbnail, clearThumbnail, invalidateThumbnailStage, thumbnailIssue, thumbnailPending } from './thumbnails.js';
 import { initReview, updateReview } from './review.js';
 import { initQueue } from './queue.js';
@@ -43,6 +43,7 @@ export const app = {
     channel: null,
     view: 'prepare',
     folder: null,
+    folderReady: false,
     drafts: [],
     selectedKeys: new Set(),
     activeKey: null,
@@ -84,6 +85,10 @@ const bulkFields = [
 ];
 const sortNames = new Intl.Collator('ko', { numeric: true });
 const rows = new Map();
+const draftsByKey = new Map();
+const unsavedKeys = new Set();
+let folderPending = false;
+let folderFailed = false;
 let folderRevision = 0;
 let browsedFolder = null;
 let folderListRequest = null;
@@ -157,7 +162,7 @@ function setChannel(channel) {
   const previous = app.state.channel;
   app.state.channel = channel;
   if (previous?.channelId !== channel.channelId || previous?.status !== channel.status) {
-    for (const draft of app.state.drafts) invalidateThumbnailStage(draft);
+    for (const { draft } of draftsByKey.values()) invalidateThumbnailStage(draft);
   }
   renderAccount();
   if (channel.status === 'CONNECTED' && previous?.status !== 'CONNECTED' && loginDialog.open) {
@@ -193,9 +198,15 @@ function checkChannel() {
   return refreshChannel().catch(() => undefined);
 }
 
-function showView(view) {
+function showView(view, record = true) {
   if (view === app.state.view) return;
   const showQueue = view === 'queue';
+  if (record) {
+    const url = new URL(location.href);
+    url.hash = showQueue ? 'uploads' : '';
+    history.pushState(null, '', url);
+  }
+  byId('prepare-steps').hidden = showQueue;
   app.state.view = showQueue ? 'queue' : 'prepare';
   byId('edit-view').hidden = showQueue;
   byId('queue-view').hidden = !showQueue;
@@ -215,23 +226,47 @@ function showFolderStatus(message, error = false) {
 
 function updateFolderButtons() {
   if (!scanButton.dataset.pending) scanButton.disabled = !folderInput.value.trim();
+  const { folder } = app.state;
+  app.state.folderReady = !folderPending && !folderFailed && folderInput.value.trim() === folder;
+  byId('loaded-batch').hidden = !folder;
+  byId('loaded-folder').textContent = folder ? `목록의 폴더 · ${folder}` : '';
+  byId('restore-folder').hidden = folderPending || app.state.folderReady;
+  updateReview();
+}
+
+function rememberDraft(draft) {
+  const selected = app.state.selectedKeys.has(draft.key);
+  draftsByKey.get(draft.key).selected = selected;
+  if (saveDraft(draft, selected)) unsavedKeys.delete(draft.key);
+  else unsavedKeys.add(draft.key);
+  byId('draft-storage').hidden = unsavedKeys.size > 0;
+  showMessage(byId('draft-storage-error'), unsavedKeys.size
+    ? '탭에 저장할 수 없습니다. 새로고침하거나 탭을 닫으면 일부 편집 내용이 사라집니다.' : '');
 }
 
 function loadFolderResult({ folder, files }) {
-  const { drafts, selectedKeys, activeKey } = app.state;
-  const previous = new Map(drafts.map((draft) => [draft.key, draft]));
+  const { drafts, activeKey } = app.state;
   const sortedFiles = [...files].sort((first, second) => sortNames.compare(fileName(first), fileName(second)));
-  const nextDrafts = sortedFiles.map((file) => previous.get(draftKey(file)) ?? newDraft(file));
+  const entries = sortedFiles.map((file) => {
+    const key = draftKey(file);
+    if (!draftsByKey.has(key)) draftsByKey.set(key, readDraft(file));
+    return draftsByKey.get(key);
+  });
+  const nextDrafts = entries.map(({ draft }) => draft);
   const nextKeys = new Set(nextDrafts.map(({ key }) => key));
   for (const draft of drafts) {
-    if (!nextKeys.has(draft.key)) clearThumbnail(draft);
+    if (nextKeys.has(draft.key)) continue;
+    if (app.state.folder === folder) {
+      clearThumbnail(draft);
+      draftsByKey.delete(draft.key);
+      unsavedKeys.delete(draft.key);
+    } else invalidateThumbnailStage(draft);
   }
   app.state.drafts = nextDrafts;
-  app.state.selectedKeys = new Set(nextDrafts
-    .filter(({ key }) => !previous.has(key) || selectedKeys.has(key))
-    .map(({ key }) => key));
+  app.state.selectedKeys = new Set(entries.filter(({ selected }) => selected).map(({ draft }) => draft.key));
   app.state.activeKey = nextDrafts.some(({ key }) => key === activeKey) ? activeKey : nextDrafts[0]?.key ?? null;
   app.state.folder = folder;
+  folderFailed = false;
   folderInput.value = folder;
   if (bulkDialog.open) bulkDialog.close();
   renderFiles();
@@ -241,8 +276,10 @@ function loadFolderResult({ folder, files }) {
 async function requestFolder(button, path, body, pendingMessage) {
   if (button.disabled) return;
   const revision = ++folderRevision;
+  folderPending = true;
   button.dataset.pending = 'true';
   button.disabled = true;
+  updateFolderButtons();
   showFolderStatus(pendingMessage);
   try {
     const result = await api.request('POST', path, body);
@@ -262,8 +299,10 @@ async function requestFolder(button, path, body, pendingMessage) {
       openFolderBrowser();
       return;
     }
+    folderFailed = true;
     showFolderStatus(apiMessage(error, '영상 폴더를 불러올 수 없습니다.'), true);
   } finally {
+    if (revision === folderRevision) folderPending = false;
     delete button.dataset.pending;
     button.disabled = false;
     updateFolderButtons();
@@ -380,6 +419,7 @@ function renderFiles() {
     checkbox.addEventListener('change', () => {
       if (checkbox.checked) app.state.selectedKeys.add(draft.key);
       else app.state.selectedKeys.delete(draft.key);
+      rememberDraft(draft);
       renderFileStates();
     });
     const button = document.createElement('button');
@@ -388,6 +428,11 @@ function renderFiles() {
     button.addEventListener('click', () => {
       app.state.activeKey = draft.key;
       renderEditor();
+      if (matchMedia('(max-width: 730px)').matches) {
+        const heading = byId('editor-title');
+        heading.focus({ preventScroll: true });
+        heading.scrollIntoView({ block: 'start' });
+      }
     });
     const filename = document.createElement('strong');
     filename.textContent = name;
@@ -534,6 +579,7 @@ function updateDraftMetadata(draft, field, value) {
     return;
   }
   draft.metadata[field] = value;
+  rememberDraft(draft);
   invalidateThumbnailStage(draft);
   if (field === 'categoryId') thumbnailErrors.delete(draft);
 }
@@ -561,6 +607,7 @@ function renderEditor() {
   editor.hidden = !draft;
   byId('editor-empty').hidden = Boolean(draft);
   byId('readiness').hidden = !draft;
+  byId('back-to-files').hidden = !draft;
   byId('current').textContent = draft ? `${fileName(draft.file)} · ${byteLabel(draft.file.size)}` : '';
   if (draft) {
     renderCategories();
@@ -786,13 +833,49 @@ disconnectDialog.addEventListener('cancel', (event) => {
 
 byId('prepare').addEventListener('click', () => showView('prepare'));
 byId('queue').addEventListener('click', () => showView('queue'));
+byId('back-to-files').addEventListener('click', () => rows.get(app.state.activeKey)?.button.focus());
+window.addEventListener('popstate', () => {
+  const view = location.hash === '#uploads' ? 'queue' : 'prepare';
+  if (view === app.state.view) return;
+  const dialog = document.querySelector('dialog[open]');
+  if (dialog) {
+    if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+    if (dialog.open) {
+      // A submission in progress has vetoed closing its dialog.
+      const url = new URL(location.href);
+      url.hash = app.state.view === 'queue' ? 'uploads' : '';
+      history.pushState(null, '', url);
+      return;
+    }
+  }
+  showView(view, false);
+});
 
 byId('folder-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const folder = folderInput.value.trim();
   if (folder) void scanFolder(scanButton, folder);
 });
-folderInput.addEventListener('input', updateFolderButtons);
+folderInput.addEventListener('input', () => {
+  if (folderPending) {
+    folderRevision++;
+    folderPending = false;
+  }
+  showFolderStatus('');
+  updateFolderButtons();
+});
+byId('restore-folder').addEventListener('click', () => {
+  folderInput.value = app.state.folder;
+  folderFailed = false;
+  showFolderStatus('이전 목록으로 돌아왔습니다.');
+  updateFolderButtons();
+  folderInput.focus();
+});
+window.addEventListener('beforeunload', (event) => {
+  if (unsavedKeys.size || [...draftsByKey.values()].some(({ draft }) => draft.thumbnail || thumbnailPending(draft))) {
+    event.preventDefault();
+  }
+});
 pickerButton.addEventListener('click', () => {
   void requestFolder(pickerButton, '/api/files/pick-folder', {}, 'Windows 폴더 선택 창을 열고 있습니다.');
 });
@@ -810,6 +893,7 @@ folderBrowser.addEventListener('cancel', (event) => {
 selectAll.addEventListener('change', () => {
   const { drafts } = app.state;
   app.state.selectedKeys = new Set(selectAll.checked ? drafts.map(({ key }) => key) : []);
+  for (const draft of drafts) rememberDraft(draft);
   renderFileStates();
 });
 editor.addEventListener('submit', (event) => event.preventDefault());
@@ -864,4 +948,5 @@ updateFolderButtons();
 pickerButton.disabled = false;
 renderAccount();
 consumeOAuthResult();
-void checkChannel();
+if (location.hash === '#uploads') showView('queue', false);
+else void checkChannel();
